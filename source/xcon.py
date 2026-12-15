@@ -1,4 +1,4 @@
-"""
+﻿"""
 XCon Utility - test, remap and drive Windows with an Xbox-style controller. Fully offline.
 
 Zero dependencies: Python 3.9+ standard library only.
@@ -37,7 +37,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 PORT = 47821
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
 # RES: bundled read-only files (ui/). HERE: where settings live (next to the .exe or script).
@@ -647,6 +647,7 @@ class Engine(threading.Thread):
         self.tester_until = 0.0     # UI tester page open: poll fast for accurate readings
         self._last_packet = None
         self._packet_times = collections.deque()
+        self.kb = None              # XCon's controller keyboard (padkeys.PadKeyboard), if available
 
     # -- config -------------------------------------------------------------
     def set_config(self, cfg):
@@ -665,6 +666,8 @@ class Engine(threading.Thread):
         self.enabled = on
         if not on:
             self._release_everything()
+            if self.kb is not None and self.kb.visible:
+                self.kb.hide()
         if feedback and self.cfg["settings"].get("rumble", True):
             if on:
                 self.pad.rumble(0.45, 0.09)
@@ -708,7 +711,12 @@ class Engine(threading.Thread):
             if cmd == "toggle":
                 self.set_enabled(not self.enabled)
             elif cmd == "osk":
-                threading.Thread(target=toggle_onscreen_keyboard, daemon=True).start()
+                if self.kb is not None:
+                    self.active.pop(bid, None)
+                    self._release_everything()   # let go of held clicks/keys before typing
+                    self.kb.toggle()
+                else:
+                    threading.Thread(target=toggle_onscreen_keyboard, daemon=True).start()
             elif cmd == "profile_next":
                 self._cycle_profile()
 
@@ -873,6 +881,15 @@ class Engine(threading.Thread):
         self.prev = buttons
 
         if now < self.suspended_until:  # UI is listening for a button: no output
+            self._publish(st, buttons)
+            return
+
+        # XCon keyboard open: the whole controller drives it.
+        if self.kb is not None and self.kb.visible:
+            close = {b for b, a in prof["buttons"].items()
+                     if a.get("type") == "system" and a.get("command") == "osk"}
+            self.kb.update(pressed, released, buttons, st, now, close)
+            self.combo_t0 = None
             self._publish(st, buttons)
             return
 
@@ -1351,6 +1368,15 @@ def main():
     pad = DemoPad() if demo else XInputPad()
     out = NullOutput() if demo else WinOutput()
     engine = Engine(pad, out, cfg)
+    if not demo:
+        try:
+            import padkeys
+            engine.kb = padkeys.PadKeyboard(out)
+            engine.kb.start()
+            engine.kb.wait_ready()
+        except Exception as e:  # falls back to the Windows on-screen keyboard
+            print("controller keyboard unavailable:", e, file=sys.stderr)
+            engine.kb = None
     app = App(engine, cfg, demo)
     app.server = server
     server.RequestHandlerClass = make_handler(app)

@@ -51,5 +51,10 @@ Many third-party pads reuse Microsoft's Xbox 360 IDs (045E:028E), so Windows jus
 - Settings are saved in `xcon_config.json` next to the app. Settings from earlier versions are picked up automatically.
 - Windows doesn't allow ordinary apps to send input to windows running as administrator (Task Manager, installers). To control those, run XCon as administrator.
 
+## Controller keyboard
+Press **Y** (or whichever button you map to "On-screen keyboard") to open XCon's own keyboard at the bottom of the screen. It types into the app you were using:
+D-pad or left stick to move, **A** type, **B** delete, **X** space, **Y** close, **LB** shift (twice for caps lock), **RB** symbols, **LT/RT** move the text cursor, **Menu** Enter. You can also click it with a mouse or touch.
+Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: Windows protects it and ignores simulated clicks, which is why XCon has its own.
+
 ## Building the exe
 Install Python 3.10 or newer and run `pip install pyinstaller`, then run `build.cmd`. It writes `XCon.exe` next to it.
