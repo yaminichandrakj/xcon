@@ -65,6 +65,8 @@ cfg.CM_Get_Device_Interface_PropertyW.argtypes = [wintypes.LPCWSTR, ctypes.POINT
 cfg.CM_Locate_DevNodeW.argtypes = [ctypes.POINTER(ctypes.c_ulong), wintypes.LPCWSTR, ctypes.c_ulong]
 cfg.CM_Get_DevNode_PropertyW.argtypes = [ctypes.c_ulong, ctypes.POINTER(DEVPROPKEY), ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong]
 cfg.CM_Get_Parent.argtypes = [ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong, ctypes.c_ulong]
+cfg.CM_Get_Device_ID_List_SizeW.argtypes = [ctypes.POINTER(ctypes.c_ulong), wintypes.LPCWSTR, ctypes.c_ulong]
+cfg.CM_Get_Device_ID_ListW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
 cfg.CM_Get_Device_IDW.argtypes = [ctypes.c_ulong, ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong]
 
 # Known controllers by (vendor, product). The first IDs are widely reused by
@@ -275,7 +277,12 @@ def _collect(path, iface_kind):
             break
         node, depth = _parent(node), depth + 1
     if "usbNode" in info and "usb" not in info:
-        info["usb"] = usb_descriptor(info.pop("usbNode"))
+        node = info.pop("usbNode")
+        info["usb"] = usb_descriptor(node)
+        try:
+            info["receiver"] = via_receiver(node)
+        except OSError:
+            info["receiver"] = None
     if iface_kind == "hid":
         prod, mfr = _hid_strings(path)
         if prod:
@@ -298,6 +305,12 @@ def _collect(path, iface_kind):
 
 GUID_USB_HUB = GUID.parse("F18A0E88-C30C-11D0-8815-00A0C906BED8")
 KEY_ADDRESS = _key(_DEV, 30)
+KEY_LAST_ARRIVAL = _key("83da6326-97a6-4088-9453-a1923f573b29", 102)
+KEY_LAST_REMOVAL = _key("83da6326-97a6-4088-9453-a1923f573b29", 103)
+KEY_LOCATION_INFO = _key(_DEV, 15)
+KEY_PARENT = _key("4340a6c5-93fa-4706-972c-7b648008a5a7", 8)
+IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX = 0x220448
+USB_SPEEDS = {0: "low", 1: "full", 2: "high", 3: "super"}
 IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION = 0x220410
 
 
@@ -345,6 +358,7 @@ def usb_descriptor(devinst):
             return None
         out = {"usbVersion": f"{d[3]}.{d[2] >> 4}", "deviceClass": d[4],
                "bcdDevice": f"{d[13]:x}.{d[12]:02x}", "maxPacket0": d[7]}
+        out.update(_pipe_interval(h, port))
         langs = _hub_request(h, port, 0x0300, 0, 255)
         lang = int.from_bytes(langs[2:4], "little") if langs and len(langs) >= 4 else 0x0409
         for label, idx in (("manufacturer", d[14]), ("product", d[15]), ("serial", d[16])):
@@ -357,6 +371,107 @@ def usb_descriptor(devinst):
         return out
     finally:
         k32.CloseHandle(h)
+
+
+def _pipe_interval(hub, port):
+    """Speed and polling interval of the device's interrupt-IN pipe, as Windows opened it.
+    This is how often the host asks the controller for input: its real upper limit."""
+    n = 35 + 11 * 32
+    buf = (ctypes.c_ubyte * n)()
+    ctypes.memmove(buf, int(port).to_bytes(4, "little"), 4)
+    got = wintypes.DWORD()
+    if not k32.DeviceIoControl(hub, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX, buf, n, buf, n,
+                               ctypes.byref(got), None):
+        return {}
+    b = bytes(buf)
+    speed = b[23]
+    pipes = int.from_bytes(b[27:31], "little")
+    for i in range(min(pipes, 32)):
+        ep = b[35 + 11 * i: 35 + 11 * i + 7]          # USB endpoint descriptor
+        if len(ep) < 7 or ep[1] != 5:
+            continue
+        addr, attrs, interval = ep[2], ep[3], ep[6]
+        if attrs & 3 == 3 and addr & 0x80 and interval:   # interrupt, IN
+            ms = interval if speed <= 1 else (2 ** (interval - 1)) * 0.125
+            return {"speed": USB_SPEEDS.get(speed, str(speed)), "intervalMs": ms}
+    return {"speed": USB_SPEEDS.get(speed, str(speed))}
+
+
+def _all_ids(enumerator):
+    """Every device instance Windows remembers for an enumerator, connected or not."""
+    size = ctypes.c_ulong()
+    if cfg.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), enumerator, 1) != CR_SUCCESS or size.value <= 1:
+        return []
+    buf = ctypes.create_unicode_buffer(size.value)
+    if cfg.CM_Get_Device_ID_ListW(enumerator, buf, size.value, 1) != CR_SUCCESS:
+        return []
+    return [x for x in ctypes.wstring_at(buf, size.value).split("\x00") if x]
+
+
+def _locate_any(instance_id):
+    dn = ctypes.c_ulong()
+    if cfg.CM_Locate_DevNodeW(ctypes.byref(dn), instance_id, 1) != CR_SUCCESS:   # include phantoms
+        return None
+    return dn.value
+
+
+def _filetime(devinst, key):
+    ptype, size = ctypes.c_ulong(), ctypes.c_ulong(8)
+    buf = (ctypes.c_ubyte * 8)()
+    if cfg.CM_Get_DevNode_PropertyW(devinst, ctypes.byref(key), ctypes.byref(ptype), buf, ctypes.byref(size), 0) != CR_SUCCESS:
+        return 0
+    return int.from_bytes(bytes(buf), "little")
+
+
+def _gamepad_ids():
+    """VID/PID pairs of every game controller Windows remembers (connected or not)."""
+    pads = set()
+    for hid_id in _all_ids("HID"):
+        up = hid_id.upper()
+        m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", up)
+        if not m:
+            continue
+        dn = _locate_any(hid_id)
+        if dn is None:
+            continue
+        desc = (_devnode_prop(dn, KEY_DEVICE_DESC) or "").lower()
+        # Disconnected devices keep their description but not their type IDs.
+        if "IG_" in up or _is_gamepad(_devnode_prop(dn, KEY_COMPATIBLE_IDS)) \
+                or any(w in desc for w in ("game controller", "gamepad", "joystick")):
+            pads.add((m.group(1), m.group(2)))
+    return pads
+
+
+def via_receiver(usb_devinst):
+    """True if this USB controller arrived through a wireless receiver.
+
+    Many 2.4 GHz dongles show up as their own (non-controller) USB device while idle, then
+    re-plug themselves *as the controller*, on the same port, the moment the pad links up.
+    A cable plugged straight in has no such hand-over. Detected from Windows' own records
+    (same hub and port, the other device removed within seconds of this one arriving);
+    no device names are involved."""
+    me = _device_id(usb_devinst)
+    loc, parent = _devnode_prop(usb_devinst, KEY_LOCATION_INFO), _devnode_prop(usb_devinst, KEY_PARENT)
+    arrived = _filetime(usb_devinst, KEY_LAST_ARRIVAL)
+    if not (loc and parent and arrived):
+        return None
+    pads = None
+    for other in _all_ids("USB"):
+        if other.upper() == me.upper() or "&MI_" in other.upper() or "&IG_" in other.upper():
+            continue
+        dn = _locate_any(other)
+        if dn is None or _devnode_prop(dn, KEY_LOCATION_INFO) != loc or _devnode_prop(dn, KEY_PARENT) != parent:
+            continue
+        removed = _filetime(dn, KEY_LAST_REMOVAL)
+        if not removed or not (-50_000_000 <= arrived - removed <= 50_000_000):   # within 5 s (100 ns units)
+            continue
+        m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", other.upper())
+        if pads is None:
+            pads = _gamepad_ids()
+        if m and (m.group(1), m.group(2)) in pads:
+            continue    # a controller re-plugging itself (e.g. switching mode on the cable)
+        return True
+    return False
 
 
 def _iface_list_for(guid, device_id):
@@ -431,12 +546,24 @@ def describe(info):
         title = u_prod
     title = title or reported or (known[1] if known else None) \
         or next((n for n in raw_names if n.lower() not in GENERIC_NAMES), None) or "Game controller"
-    genuine = bool(known) and (msft or (not good_mfr and not reported))
+    # Genuine Microsoft pads always send "Microsoft" as their USB manufacturer; a USB pad with
+    # Microsoft's IDs but no such string is a compatible controller from another maker.
+    genuine = bool(known) and (msft or (not usb and not good_mfr and not reported))
     emulates = bool(known) and not genuine and title != known[1]
     maker = (u_mfr if good_mfr else None) or names.get("hidMfr") \
-        or (known[0] if known and not emulates else None) \
-        or (VENDORS.get(vid) if vid is not None and not emulates else None)
+        or (known[0] if known and genuine else None) \
+        or (VENDORS.get(vid) if vid is not None and (genuine or not known) else None)
+    # Stable key for user-given names: Bluetooth address, else IDs + what the device reported.
+    key = None
+    m = re.search(r"(?:DEV_|&)([0-9A-F]{12})(?:_C0|\\|$)", " ".join(info["chain"]).upper())
+    if info["bus"] == "bluetooth" and m:
+        key = "bt:" + m.group(1)
+    if not key:
+        key = f"{vid:04X}:{pid:04X}:" if vid is not None else "?:?:"
+        key += (u_mfr + "/" + u_prod) if (u_mfr or u_prod) else title
     return {
+        "key": key,
+        "receiver": bool(info.get("receiver")),
         "title": title,
         "maker": maker,
         "vid": f"{vid:04X}" if vid is not None else None,
@@ -445,6 +572,7 @@ def describe(info):
         "match": known[1] if known else None,
         "family": known[2] if known else ("xbox360" if info["xinput"] else "generic"),
         "emulates": emulates,
+        "genuine": genuine,
         "xinput": info["xinput"],
         "bus": info["bus"],
         "driver": info.get("service"),

@@ -37,8 +37,8 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.2.0"
-PORT = 47821
+VERSION = "4.3.0"
+PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
 # RES: bundled read-only files (ui/). HERE: where settings live (next to the .exe or script).
 RES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -565,6 +565,61 @@ def toggle_onscreen_keyboard():
             return
 
 
+class RateMeter(threading.Thread):
+    """Measures the controller's real report rate while the tester is open.
+
+    XInput gives every new input report a packet number. This thread watches it far faster than
+    1000 times a second and times the gap between reports; the rate is 1 / the median gap while
+    a stick is moving. It only spins while reports are arriving, so an idle tester costs nothing.
+    (Web testers sample once per screen refresh, so they can never show more than 60-144 Hz.)"""
+
+    def __init__(self, engine):
+        super().__init__(daemon=True)
+        self.engine = engine
+        self.gaps = collections.deque(maxlen=600)
+        self.last_change = 0.0
+        self.result = None      # (hz, median_ms, samples)
+        self._st = XINPUT_STATE()
+
+    def run(self):
+        eng = self.engine
+        pad = eng.pad
+        get = getattr(pad, "_get", None)
+        if get is None:   # demo pad: nothing to measure
+            return
+        last_pkt, last_t, idle_since = None, 0.0, time.perf_counter()
+        while eng.running:
+            now = time.perf_counter()
+            slot = getattr(pad, "slot", None)
+            if now >= eng.tester_until or slot is None:
+                last_pkt = None
+                time.sleep(0.05)
+                continue
+            if get(slot, ctypes.byref(self._st)) != 0:
+                last_pkt = None
+                time.sleep(0.01)
+                continue
+            pkt = self._st.dwPacketNumber
+            if pkt != last_pkt:
+                if last_pkt is not None:
+                    gap = now - last_t
+                    if gap < 0.05:            # only gaps inside continuous movement
+                        self.gaps.append(gap)
+                        self.last_change = now
+                last_pkt, last_t = pkt, now
+            if now - self.last_change < 0.4:
+                time.sleep(0)                 # spinning: sub-millisecond resolution
+            else:
+                time.sleep(0.001)
+            if len(self.gaps) >= 40 and now - self.last_change < 2.0:
+                g = sorted(self.gaps)
+                med = g[len(g) // 2]
+                self.result = (round(1.0 / med), med * 1000, len(g))
+            elif now - self.last_change > 4.0:
+                self.gaps.clear()
+                self.result = None
+
+
 class LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
 
@@ -1081,7 +1136,10 @@ class Engine(threading.Thread):
             if a.get("type") == "speed":
                 snap[a.get("mode", "precision")] = True
         if st is not None:
-            snap.update(raw=st.raw, packet=st.packet, rate=len(self._packet_times),
+            meter = getattr(self, "meter", None)
+            res = meter.result if meter else None
+            snap.update(raw=st.raw, packet=st.packet, rate=res[0] if res else None,
+                        rateMs=round(res[1], 2) if res else None, rateN=res[2] if res else 0,
                         pollHz=1000 if time.perf_counter() < self.tester_until
                         else int(self.cfg["settings"].get("pollHz", 250)))
             snap.update(buttons=sorted(buttons), lt=round(st.lt, 3), rt=round(st.rt, 3),
@@ -1428,6 +1486,9 @@ def main():
     pad = DemoPad() if demo else XInputPad()
     out = NullOutput() if demo else WinOutput()
     engine = Engine(pad, out, cfg)
+    if not demo:
+        engine.meter = RateMeter(engine)
+        engine.meter.start()
     if not demo:
         try:
             import padkeys

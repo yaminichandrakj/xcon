@@ -540,8 +540,8 @@ input[type=number]::-webkit-inner-spin-button{opacity:.4}
     <section class="page" id="page-test" aria-label="Controller tester">
       <div class="banner" id="mouseBanner" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>PC control is on, so buttons you press while testing also click, type and run sequences.</span><span class="spacer"></span><button class="btn sm" id="pauseMouse">Pause PC control</button></div>
       <div class="strip" id="strip">
-        <div class="tile2" title="How often the controller sent new data in the last second, while input was changing"><small>Report rate</small><b><span id="rateVal">–</span><i>Hz</i></b><span class="sub">move a stick to measure</span></div>
-        <div class="tile2" title="How often XCon reads the controller"><small>Polling</small><b><span id="pollVal">–</span><i>Hz</i></b><span class="sub">XCon read rate</span></div>
+        <div class="tile2" title="How often the controller actually sends new input, timed between its reports while a stick moves. Web testers read the controller once per screen refresh, so they can't show more than 60–144 Hz."><small>Report rate</small><b><span id="rateVal">–</span><i>Hz</i></b><span class="sub" id="rateSub">spin a stick to measure</span></div>
+        <div class="tile2" title="The polling interval the controller asked Windows for when it connected over USB. This is the most often Windows will collect its input."><small>USB interval</small><b><span id="pollVal">–</span><i id="pollUnit">Hz</i></b><span class="sub" id="pollSub">requested by the device</span></div>
         <div class="tile2"><small>Buttons</small><b><span id="tBtns">0</span><i>/ 17</i></b><span class="sub" id="tBtnsSub">press each once</span></div>
         <div class="tile2" title="How far each stick sits from center when you let go"><small>Stick drift</small><b><span id="tDrift">–</span></b><span class="sub">left · right, at rest</span></div>
         <div class="tile2" title="Average distance from a perfect circle at the stick's edge"><small>Circularity</small><b><span id="tCirc">–</span></b><span class="sub">left · right error</span></div>
@@ -1004,19 +1004,20 @@ function activeDevice(){
   const dev = slot && slot.device != null ? devInfo.devices[slot.device] : null;
   return Object.assign({}, dev || {}, {slotInfo: slot});
 }
-const devKey = d => `${d.vid || "?"}:${d.pid || "?"}:${d.title || ""}`;
-const nick = d => (cfg && cfg.settings.deviceNames && cfg.settings.deviceNames[devKey(d)]) || null;
+const devKey = d => d.key || `${d.vid || "?"}:${d.pid || "?"}:${d.title || ""}`;
+const nick = d => { const n = cfg && cfg.settings.deviceNames; if (!n) return null;
+  return n[devKey(d)] || n[`${d.vid || "?"}:${d.pid || "?"}:${d.title || ""}`] || null; };
 const FAMILY = {xbox360:"Xbox 360", xboxone:"Xbox One", xboxseries:"Xbox Series", ps3:"PlayStation 3", ps4:"PlayStation 4", ps5:"PlayStation 5", switch:"Nintendo Switch", steam:"Steam", generic:"Generic"};
 function connLabel(d){
   const s = d.slotInfo || {}, b = xi.battery;
   if (d.bus === "bluetooth") return ["bt","Bluetooth"];
-  if (s.wireless || (b && !["wired","unknown","disconnected"].includes(b.type))) return ["wifi","Wireless"];
-  if (d.bus === "usb") return ["usb","USB"];
+  if (s.wireless || d.receiver || (b && !["wired","unknown","disconnected"].includes(b.type))) return ["wifi","Wireless receiver"];
+  if (d.bus === "usb") return ["usb","USB cable"];
   return ["usb","Connected"];
 }
 function battText(){
   const b = xi.battery; if (!b || frame.source === "browser") return null;
-  if (b.type === "wired") return "Wired power";
+  if (b.type === "wired") return (frame.connected && activeDevice().receiver) ? null : "Wired power";   // receivers often claim "wired" and hide the battery
   if (b.type === "unknown" || b.type === "disconnected") return null;
   return ["Empty","Low","Medium","Full"][b.level] || null;
 }
@@ -1067,8 +1068,9 @@ function renderDevCard(){
     ${renamingDevice ? `<div class="row" style="margin-bottom:10px"><input type="text" id="devNameInput" value="${esc(name)}" maxlength="60" aria-label="Controller name" style="flex:1;min-width:0"><button class="btn sm primary" id="devNameSave">Save</button></div>`
       : `<div class="dev-name">${esc(name)}</div>`}
     <div class="dev-sub">${d.maker && d.maker !== name ? esc(d.maker) + " · " : ""}${d.match ? (d.emulates ? esc(FAMILY[d.family] || "Xbox") + "-compatible controller" : esc(d.match)) : (d.xinput ? "XInput controller" : "Game controller")}</div>
-    ${d.emulates && d.match ? `<div class="note">${icon("info")}<div>It reports Microsoft's <b>${esc(d.match)}</b> IDs (<span class="mono">${esc(d.vid)}:${esc(d.pid)}</span>) so games support it. XCon read its real name from the USB descriptor.</div></div>` : ""}
-    ${!d.title && !d.vid ? `<div class="note warn">${icon("info")}<div>Windows didn't share details for this controller. You can name it yourself with the pencil button.</div></div>` : ""}
+    ${d.emulates && d.match ? `<div class="note">${icon("info")}<div>It reports Microsoft's <b>${esc(d.match)}</b> IDs (<span class="mono">${esc(d.vid)}:${esc(d.pid)}</span>) so games support it.${u.manufacturer || u.product ? " XCon read the name above from the controller's own USB descriptor." : " The name above is what the controller calls itself."}</div></div>` : ""}
+    ${!d.title && !d.vid ? `<div class="note warn">${icon("info")}<div>Windows didn't share details for this controller.</div></div>` : ""}
+    ${d.genuine === false && !d.emulates && d.match ? `<div class="note">${icon("info")}<div>It identifies itself only as an <b>${esc(d.match)}</b> (<span class="mono">${esc(d.vid)}:${esc(d.pid)}</span>) so games support it, and doesn't send its own name${d.receiver ? " through its receiver" : ""}. It isn't made by Microsoft: genuine Microsoft controllers report Microsoft as their maker.</div></div>` : ""}
     <dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
     <details class="tech"><summary>Technical details</summary><pre>${esc(report)}</pre></details>
     ${devInfo.devices.length > 1 ? `<details class="tech"><summary>${devInfo.devices.length} controllers connected</summary><pre>${esc(devInfo.devices.map(x => `${x.title}: ${x.vid}:${x.pid} (${x.bus}${x.xinput ? ", XInput" : ""})`).join("\n"))}</pre></details>` : ""}`;
@@ -1147,7 +1149,7 @@ function renderStrip(){
   $("#tBtnsSub").textContent = tested.size === BUTTON_IDS.length ? "all buttons work" : `${BUTTON_IDS.length - tested.size} left to press`;
   const d = frame.connected ? activeDevice() : {}, u = d.usb || {};
   $("#tIds").textContent = d.vid ? `${d.vid}:${d.pid}` : "–";
-  $("#tIdsSub").textContent = d.vid ? (d.emulates && d.match ? `as ${d.match}` : (d.vendorName || "")) : "–";
+  $("#tIdsSub").textContent = d.vid ? ((d.emulates || d.genuine === false) && d.match ? `as ${d.match}` : (d.vendorName || "")) : "–";
   $("#tFw").textContent = u.bcdDevice || "–";
   $("#tFwSub").textContent = u.usbVersion ? `USB ${u.usbVersion}${d.driver ? " · " + d.driver : ""}` : (d.driver || "–");
 }
@@ -1198,7 +1200,11 @@ function updateTester(f){
   const pressing = BUTTON_IDS.filter(id => f.buttons.has(id));
   $("#pressing").innerHTML = pressing.length ? pressing.map(id => `<span class="kc">${esc(CTRL[id].short)}</span>`).join("") : (frame.connected ? "Press anything on your controller" : "Waiting for a controller…");
   $("#rateVal").textContent = frame.source === "browser" ? "–" : (xi.rate || "–");
-  $("#pollVal").textContent = frame.source === "browser" ? "~60" : (xi.pollHz ?? "–");
+  $("#rateSub").textContent = xi.rate ? `${xi.rateMs} ms between reports` : "spin a stick to measure";
+  const dv = frame.connected ? activeDevice() : {}, iv = dv.usb && dv.usb.intervalMs;
+  $("#pollVal").textContent = iv ? Math.round(1000 / iv) : (dv.bus === "bluetooth" ? "BT" : "–");
+  $("#pollUnit").textContent = iv ? "Hz" : "";
+  $("#pollSub").textContent = iv ? `${iv} ms · ${dv.usb.speed || ""}-speed USB` : (dv.bus === "bluetooth" ? "set by the Bluetooth link" : "requested by the device");
   renderRaw(); renderStrip();
 }
 function renderLog(){
