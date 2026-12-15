@@ -47,6 +47,17 @@ UI_FILE = os.path.join(RES, "ui", "index.html")
 ASSET_DIR = os.path.join(RES, "ui", "assets")
 ICON_FILE = os.path.join(ASSET_DIR, "xcon.ico")
 CONFIG_FILE = os.path.join(HERE, "xcon_config.json")
+if FROZEN:
+    # The exe can live anywhere (even the Desktop), so keep its settings in the user's app data.
+    _data = os.path.join(os.environ.get("APPDATA") or HERE, "XCon")
+    try:
+        os.makedirs(_data, exist_ok=True)
+        _beside = CONFIG_FILE
+        CONFIG_FILE = os.path.join(_data, "xcon_config.json")
+        if not os.path.exists(CONFIG_FILE) and os.path.exists(_beside):
+            shutil.copyfile(_beside, CONFIG_FILE)   # carry over settings from older builds
+    except OSError:
+        pass
 for _old in ("padkit_config.json", "padpilot_config.json", "padpointer_config.json"):  # earlier names of this app
     _old = os.path.join(HERE, _old)
     if not os.path.exists(CONFIG_FILE) and os.path.exists(_old):
@@ -1301,6 +1312,12 @@ def main():
             print("tray unavailable:", e, file=sys.stderr)
     print(f"{APP_NAME} {VERSION} running on http://127.0.0.1:{PORT}/"
           + ("  [demo: no real input is sent]" if demo else ""))
+    try:
+        import winicon
+        relaunch = f'"{sys.executable}"' if FROZEN else f'"{sys.executable}" "{os.path.abspath(__file__)}"'
+        winicon.WindowIcon(ICON_FILE, "XCon Utility", "XCon.Utility", relaunch).start()
+    except Exception as e:  # cosmetic only
+        print("window icon unavailable:", e, file=sys.stderr)
     if "--no-ui" not in args:
         threading.Timer(0.3, open_ui).start()
     try:

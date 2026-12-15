@@ -1,4 +1,4 @@
-# XCon Utility
+﻿# XCon Utility
 
 Everything for your game controller on Windows, fully offline: test it, identify it, remap it, and use it to drive your PC with mouse, keyboard and sequences. No installs beyond Python 3.9+ (standard library only).
 
@@ -10,7 +10,7 @@ Double-click **XCon.exe**. It needs no Python or install. XCon lives in the syst
 - **Ctrl + Alt + X** switches PC control on or off from any app. You can change the shortcut in Settings. Holding View + Menu on the controller also works.
 - Closing the window keeps XCon running in the tray. Use Quit to stop it.
 
-Settings are saved in `xcon_config.json` next to the exe. The source is in `source/`. To run from source, use `pythonw source/xcon.py`.
+Settings are saved in `%APPDATA%\XCon\xcon_config.json`, so the exe can live anywhere, even on the Desktop. The source is in `source/`. To run from source, use `pythonw source/xcon.py`.
 
 ## Start
 Double-click **XCon** (the shortcut) or **Start XCon.cmd**. The app opens in its own window.

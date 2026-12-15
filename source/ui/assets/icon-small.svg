@@ -1,0 +1,11 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- XCon logo, small-size cut (16-48 px): thicker X, bigger buttons, simpler centre -->
+<rect x="8" y="8" width="496" height="496" rx="116" fill="url(#bg)"/>
+<path d="M150 150L362 362M362 150L150 362" stroke-width="104" stroke-linecap="round" stroke="white"/>
+<circle cx="150" cy="150" r="42" fill="#2FCB5E"/>
+<circle cx="362" cy="150" r="42" fill="#FF4655"/>
+<circle cx="150" cy="362" r="42" fill="#3A9BFF"/>
+<circle cx="362" cy="362" r="42" fill="#FFCC33"/>
+<circle cx="256" cy="256" r="30" fill="#5B47DC"/>
+<defs><linearGradient id="bg" x1="8" y1="8" x2="504" y2="504" gradientUnits="userSpaceOnUse"><stop stop-color="#9D8FFF"/><stop offset="1" stop-color="#3F2BC9"/></linearGradient></defs>
+</svg>
