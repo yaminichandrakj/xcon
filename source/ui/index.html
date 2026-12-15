@@ -1673,7 +1673,7 @@ function renderSettings(){
     <div class="card"><div class="card-h"><h3>App</h3></div>
       <div class="sw-row" style="border-top:0"><label class="t" for="startupSw"><b>Launch at Windows sign-in</b><span>Runs quietly in the background, ready for PC control</span></label>
         <input type="checkbox" role="switch" class="sw" id="startupSw" data-fid="startup" ${meta.startup ? "checked" : ""}></div>
-      <dl class="kv" style="margin-top:10px"><dt>Version</dt><dd>${esc(meta.version || "")}${meta.demo ? " · demo mode" : ""}</dd><dt>Settings file</dt><dd class="mono" style="font-size:12px">${esc(meta.configFile || "")}</dd></dl>
+      <dl class="kv" style="margin-top:10px"><dt>Version</dt><dd>${esc(meta.version || "")}${meta.demo ? " · demo mode" : ""}</dd><dt>Settings</dt><dd class="mono" style="font-size:12px">${esc(meta.configFile || "")}</dd></dl>
       <div class="row" style="margin-top:14px"><button class="btn danger" id="quitBtn2">${icon("power")}Quit XCon</button></div></div>`;
 }
 $("#settings").addEventListener("change", async e => {

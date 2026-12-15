@@ -46,25 +46,28 @@ HERE = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
 UI_FILE = os.path.join(RES, "ui", "index.html")
 ASSET_DIR = os.path.join(RES, "ui", "assets")
 ICON_FILE = os.path.join(ASSET_DIR, "xcon.ico")
-CONFIG_FILE = os.path.join(HERE, "xcon_config.json")
-if FROZEN:
-    # The exe can live anywhere (even the Desktop), so keep its settings in the user's app data.
-    _data = os.path.join(os.environ.get("APPDATA") or HERE, "XCon")
-    try:
-        os.makedirs(_data, exist_ok=True)
-        _beside = CONFIG_FILE
-        CONFIG_FILE = os.path.join(_data, "xcon_config.json")
-        if not os.path.exists(CONFIG_FILE) and os.path.exists(_beside):
-            shutil.copyfile(_beside, CONFIG_FILE)   # carry over settings from older builds
-    except OSError:
-        pass
-for _old in ("padkit_config.json", "padpilot_config.json", "padpointer_config.json"):  # earlier names of this app
-    _old = os.path.join(HERE, _old)
-    if not os.path.exists(CONFIG_FILE) and os.path.exists(_old):
-        try:
-            os.replace(_old, CONFIG_FILE)
-        except OSError:
-            pass
+# Settings live in the registry (HKCU\Software\XCon), so XCon never creates files.
+REG_KEY = os.environ.get("XCON_REG_KEY", r"Software\XCon")   # tests point this elsewhere
+REG_VALUE = "Settings"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+SETTINGS_WHERE = "HKEY_CURRENT_USER\\" + REG_KEY
+
+
+def _legacy_config_files():
+    """Settings files written by older versions (Padkit / PadPilot / PadPointer / early XCon)."""
+    dirs = [HERE, os.path.dirname(os.path.abspath(__file__)),
+            os.path.join(os.environ.get("APPDATA") or HERE, "XCon")]
+    names = ("xcon_config.json", "padkit_config.json", "padpilot_config.json", "padpointer_config.json")
+    seen, out = set(), []
+    for d in dirs:
+        for n in names:
+            fp = os.path.normcase(os.path.join(d, n))
+            if fp not in seen and os.path.isfile(fp):
+                seen.add(fp)
+                out.append(os.path.join(d, n))
+    out.sort(key=lambda fp: os.path.getmtime(fp), reverse=True)   # newest first
+    return out
+
 
 # --------------------------------------------------------------------------
 # Defaults
@@ -161,19 +164,48 @@ def normalize_config(cfg):
     return cfg
 
 
-def load_config():
+def _read_reg():
+    import winreg
     try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return normalize_config(json.load(f))
-    except (OSError, ValueError):
-        return normalize_config(copy.deepcopy(DEFAULT_CONFIG))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_KEY) as k:
+            return winreg.QueryValueEx(k, REG_VALUE)[0]
+    except OSError:
+        return None
+
+
+def load_config():
+    raw = _read_reg()
+    if raw:
+        try:
+            return normalize_config(json.loads(raw))
+        except ValueError:
+            pass
+    # First run of this version: bring over settings an older version saved to a file.
+    for fp in _legacy_config_files():
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                cfg = normalize_config(json.load(f))
+        except (OSError, ValueError):
+            continue
+        save_config(cfg)
+        if _read_reg():   # saved safely, so the old files are no longer needed
+            for old in _legacy_config_files():
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+            try:
+                os.rmdir(os.path.join(os.environ.get("APPDATA") or HERE, "XCon"))  # only if empty
+            except OSError:
+                pass
+        return cfg
+    return normalize_config(copy.deepcopy(DEFAULT_CONFIG))
 
 
 def save_config(cfg):
-    tmp = CONFIG_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
-    os.replace(tmp, CONFIG_FILE)
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_KEY) as k:
+        winreg.SetValueEx(k, REG_VALUE, 0, winreg.REG_SZ, json.dumps(cfg, separators=(",", ":")))
 
 
 # --------------------------------------------------------------------------
@@ -985,27 +1017,56 @@ class Engine(threading.Thread):
 # Startup shortcut
 # --------------------------------------------------------------------------
 
-def startup_path():
-    return os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup",
-                        f"{APP_NAME}.cmd")
+def _startup_command():
+    if FROZEN:
+        return f'"{sys.executable}" --no-ui'
+    exe = sys.executable
+    w = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    if os.path.exists(w):
+        exe = w
+    return f'"{exe}" "{os.path.abspath(__file__)}" --no-ui'
+
+
+def _old_startup_file():
+    return os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup")
+
+
+def get_startup():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return bool(winreg.QueryValueEx(k, APP_NAME)[0])
+    except OSError:
+        return False
 
 
 def set_startup(on):
-    path = startup_path()
-    if on:
-        if FROZEN:
-            cmd = f'@start "" "{sys.executable}" --no-ui\r\n'
+    """Start with Windows via the standard Run registry entry (no shortcut files)."""
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        if on:
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, _startup_command())
         else:
-            exe = sys.executable
-            w = os.path.join(os.path.dirname(exe), "pythonw.exe")
-            if os.path.exists(w):
-                exe = w
-            cmd = f'@start "" "{exe}" "{os.path.abspath(__file__)}" --no-ui\r\n'
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(cmd)
-    elif os.path.exists(path):
-        os.remove(path)
-    return os.path.exists(path)
+            try:
+                winreg.DeleteValue(k, APP_NAME)
+            except OSError:
+                pass
+    return get_startup()
+
+
+def migrate_startup():
+    """Older versions put a .cmd in the Startup folder: switch it to the Run entry and remove it.
+    If the Run entry points at an older copy of XCon.exe, point it at this one."""
+    for name in ("XCon.cmd", "Padkit.cmd", "PadPilot.cmd", "PadPointer.cmd"):
+        fp = os.path.join(_old_startup_file(), name)
+        if os.path.isfile(fp):
+            try:
+                os.remove(fp)
+                set_startup(True)
+            except OSError:
+                pass
+    if FROZEN and get_startup():
+        set_startup(True)
 
 
 # --------------------------------------------------------------------------
@@ -1153,8 +1214,8 @@ def make_handler(app):
             if url.path == "/api/config":
                 with app.cfg_lock:
                     self._json({"config": app.cfg, "defaults": DEFAULT_PROFILE,
-                                "startup": os.path.exists(startup_path()),
-                                "configFile": CONFIG_FILE, "version": VERSION,
+                                "startup": get_startup(),
+                                "configFile": SETTINGS_WHERE, "version": VERSION,
                                 "demo": app.demo, "hotkeyOk": app.hotkey_status()})
             elif url.path == "/api/devices":
                 self._json(app.devices())
@@ -1283,8 +1344,10 @@ def main():
             open_ui()
         return
     cfg = load_config()
-    if not os.path.exists(CONFIG_FILE):
+    if _read_reg() is None:
         save_config(cfg)
+    if not demo:
+        migrate_startup()
     pad = DemoPad() if demo else XInputPad()
     out = NullOutput() if demo else WinOutput()
     engine = Engine(pad, out, cfg)
@@ -1301,7 +1364,7 @@ def main():
                     engine.set_enabled(not engine.enabled)
             app.tray = tray_mod.Tray(ICON_FILE, {
                 "open": lambda: open_ui(), "tester": lambda: open_ui("test"), "toggle": toggle,
-                "enabled": lambda: engine.enabled, "startup": lambda: os.path.exists(startup_path()),
+                "enabled": lambda: engine.enabled, "startup": lambda: get_startup(),
                 "set_startup": set_startup, "hotkey": lambda: app.cfg["settings"].get("hotkey", ""),
                 "vk_table": VK,
                 "quit": lambda: threading.Thread(target=shutdown, args=(app,), daemon=True).start(),

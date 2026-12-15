@@ -10,7 +10,7 @@ Double-click **XCon.exe**. It needs no Python or install. XCon lives in the syst
 - **Ctrl + Alt + X** switches PC control on or off from any app. You can change the shortcut in Settings. Holding View + Menu on the controller also works.
 - Closing the window keeps XCon running in the tray. Use Quit to stop it.
 
-Settings are saved in `%APPDATA%\XCon\xcon_config.json`, so the exe can live anywhere, even on the Desktop. The source is in `source/`. To run from source, use `pythonw source/xcon.py`.
+XCon is a single file and creates no files of its own. Settings are kept in the Windows registry (`HKEY_CURRENT_USER\Software\XCon`), and "Start with Windows" uses the standard Run entry, so the exe can live anywhere, even on the Desktop. Settings files from older versions are moved into the registry on first run and then removed. The source is in `source/`. To run from source, use `pythonw source/xcon.py`.
 
 ## Start
 Double-click **XCon** (the shortcut) or **Start XCon.cmd**. The app opens in its own window.
