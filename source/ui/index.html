@@ -1649,6 +1649,8 @@ function renderSettings(){
   $("#settings").innerHTML = `
     <div class="card"><div class="card-h"><div><h3>PC control</h3><p>Switch the controller between driving Windows and normal gaming</p></div></div>
       ${sw("s.startEnabled","On when XCon starts")}
+      ${sw("s.autoKeyboard","Open the keyboard for text boxes","When you select a text box with the controller, the XCon keyboard opens. Works in most apps")}
+      ${sw("s.keyboardAutoHide","Hide the keyboard when you type or click","Using your real keyboard or mouse closes it")}
       <span class="label">Toggle combo</span>
       <select data-fid="combo" id="comboSel" style="width:100%" aria-label="Toggle combo">${COMBOS.map(([v, t]) => `<option value="${v}" ${v === combo ? "selected" : ""}>${t}</option>`).join("")}</select>
       ${slider("s.toggleHoldMs","Hold for",200,2000,50,F.ms,"How long to hold the combo before PC control switches")}

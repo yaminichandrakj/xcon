@@ -16,6 +16,8 @@ from ctypes import wintypes
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32")
 kernel32 = ctypes.WinDLL("kernel32")
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 gdiplus = ctypes.WinDLL("gdiplus")
 try:
     dwmapi = ctypes.WinDLL("dwmapi")
@@ -45,6 +47,25 @@ TRANSPARENT = 1
 
 VK_BACK, VK_TAB, VK_RETURN, VK_LEFT, VK_RIGHT = 0x08, 0x09, 0x0D, 0x25, 0x27
 
+# Low-level input hooks: used only while the keyboard is open, to hide it when you go back to
+# your real keyboard or mouse. Windows flags input that apps simulate (like XCon's own) as
+# "injected", so only real hardware counts.
+WH_KEYBOARD_LL, WH_MOUSE_LL = 13, 14
+LLKHF_INJECTED, LLMHF_INJECTED = 0x10, 0x01
+WM_KEYDOWN, WM_SYSKEYDOWN = 0x0100, 0x0104
+MOUSE_DOWNS = {0x0201, 0x0204, 0x0207, 0x020B}   # left, right, middle, X button
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, WPARAM, LPARAM)
+
+
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class MSLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [("pt", wintypes.POINT), ("mouseData", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
 
 class RECT(ctypes.Structure):
     _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
@@ -71,6 +92,12 @@ class GdiplusStartupInput(ctypes.Structure):
                 ("SuppressBackgroundThread", wintypes.BOOL), ("SuppressExternalCodecs", wintypes.BOOL)]
 
 
+user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
+user32.SetWindowsHookExW.restype = wintypes.HHOOK
+user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, WPARAM, LPARAM]
+user32.CallNextHookEx.restype = LRESULT
+user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
 user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, WPARAM, LPARAM]
 user32.DefWindowProcW.restype = LRESULT
 user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
@@ -188,6 +215,10 @@ class PadKeyboard(threading.Thread):
         self.caps = False
         self.row, self.col = 2, 4
         self.want_x = None      # column remembered across up/down moves
+        self.auto = False       # opened automatically for a text box (so it may close itself too)
+        self.hide_on_real_input = True
+        self._hooks = []
+        self._rect = None
         self.hwnd = None
         self.scale = 1.0
         self.geom = []          # [(row, col, RECT-tuple)] for mouse hits, in client pixels
@@ -201,10 +232,11 @@ class PadKeyboard(threading.Thread):
     def wait_ready(self, timeout=3.0):
         return self._ready.wait(timeout)
 
-    def show(self):
+    def show(self, auto=False):
         if self.hwnd:
             with self.lock:
                 self.visible = True
+                self.auto = auto
                 self._held.clear()
                 self._stick = None
             user32.PostMessageW(self.hwnd, WM_KB_SHOW, 0, 0)
@@ -212,6 +244,7 @@ class PadKeyboard(threading.Thread):
     def hide(self):
         with self.lock:
             self.visible = False
+            self.auto = False
             self._held.clear()
         if self.hwnd:
             user32.PostMessageW(self.hwnd, WM_KB_HIDE, 0, 0)
@@ -338,6 +371,7 @@ class PadKeyboard(threading.Thread):
 
     def _close_locked(self):
         self.visible = False
+        self.auto = False
         self._held.clear()
         if self.hwnd:
             user32.PostMessageW(self.hwnd, WM_KB_HIDE, 0, 0)
@@ -482,6 +516,42 @@ class PadKeyboard(threading.Thread):
         gdi32.DeleteDC(mem)
         self.geom = geom
 
+    # -- real keyboard / mouse watching (only while open) ----------------------
+    def _kb_hook(self, code, wparam, lparam):
+        if code >= 0 and wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+            info = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+            if not info.flags & LLKHF_INJECTED:
+                self._real_input()
+        return user32.CallNextHookEx(None, code, wparam, lparam)
+
+    def _mouse_hook(self, code, wparam, lparam):
+        if code >= 0 and wparam in MOUSE_DOWNS:
+            info = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+            r = self._rect
+            inside = r and r[0] <= info.pt.x < r[2] and r[1] <= info.pt.y < r[3]
+            if not info.flags & LLMHF_INJECTED and not inside:   # clicking its own keys is fine
+                self._real_input()
+        return user32.CallNextHookEx(None, code, wparam, lparam)
+
+    def _real_input(self):
+        if self.visible:
+            self.visible = False
+            self.auto = False
+            user32.PostMessageW(self.hwnd, WM_KB_HIDE, 0, 0)
+
+    def _hook(self, on):
+        if on and not self._hooks and self.hide_on_real_input:
+            hinst = kernel32.GetModuleHandleW(None)
+            self._kp, self._mp = HOOKPROC(self._kb_hook), HOOKPROC(self._mouse_hook)
+            for kind, proc in ((WH_KEYBOARD_LL, self._kp), (WH_MOUSE_LL, self._mp)):
+                h = user32.SetWindowsHookExW(kind, proc, hinst, 0)
+                if h:
+                    self._hooks.append(h)
+        elif not on:
+            for h in self._hooks:
+                user32.UnhookWindowsHookEx(h)
+            self._hooks = []
+
     def _wndproc(self, hwnd, msg, wparam, lparam):
         if msg == WM_MOUSEACTIVATE:
             return MA_NOACTIVATE          # clicking never steals focus from the app you type into
@@ -507,12 +577,17 @@ class PadKeyboard(threading.Thread):
             return 0
         if msg == WM_KB_SHOW:
             self._place()
+            r = RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(r))
+            self._rect = (r.left, r.top, r.right, r.bottom)
+            self._hook(True)
             user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
             user32.InvalidateRect(hwnd, None, False)
             return 0
         if msg == WM_KB_HIDE:
             if not self.visible:
                 user32.ShowWindow(hwnd, SW_HIDE)
+                self._hook(False)
             return 0
         if msg == WM_KB_REDRAW:
             user32.InvalidateRect(hwnd, None, False)

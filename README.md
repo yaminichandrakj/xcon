@@ -54,6 +54,7 @@ Many third-party pads reuse Microsoft's Xbox 360 IDs (045E:028E), so Windows jus
 ## Controller keyboard
 Press **Y** (or whichever button you map to "On-screen keyboard") to open XCon's own keyboard at the bottom of the screen. It types into the app you were using:
 D-pad or left stick to move, **A** type, **B** delete, **X** space, **Y** close, **LB** shift (twice for caps lock), **RB** symbols, **LT/RT** move the text cursor, **Menu** Enter. You can also click it with a mouse or touch.
+It also **opens by itself** when you select a text box with the controller (works in most apps, including Edge, Chrome, Notepad, Office and File Explorer) and **hides itself** when you type or click with your real keyboard or mouse. Both can be turned off in Settings.
 Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: Windows protects it and ignores simulated clicks, which is why XCon has its own.
 
 ## Building the exe

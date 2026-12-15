@@ -37,7 +37,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 PORT = 47821
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
 # RES: bundled read-only files (ui/). HERE: where settings live (next to the .exe or script).
@@ -121,6 +121,8 @@ DEFAULT_CONFIG = {
         "deviceNames": {},
         "bodyColor": "carbon",
         "hotkey": "CTRL+ALT+X",
+        "autoKeyboard": True,        # open the controller keyboard when a text box gets focus
+        "keyboardAutoHide": True,    # hide it when you type or click with a real keyboard/mouse
     },
     "profiles": {"Default": DEFAULT_PROFILE},
 }
@@ -563,6 +565,61 @@ def toggle_onscreen_keyboard():
             return
 
 
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+def _tick():
+    return ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+
+
+def _last_input_tick():
+    li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li))
+    return li.dwTime & 0xFFFFFFFF
+
+
+def keyboard_auto_open(engine, kb):
+    """Open the controller keyboard when a text box gets focus, if the controller was the last
+    thing used; close it again when focus leaves the text box (only if it opened itself)."""
+    try:
+        import textfocus
+        tf = textfocus.TextFocus()
+    except Exception as e:
+        print("text box detection unavailable:", e, file=sys.stderr)
+        return
+    watching = False
+    while engine.running:
+        time.sleep(0.25)
+        s = engine.cfg["settings"]
+        kb.hide_on_real_input = bool(s.get("keyboardAutoHide", True))
+        now = _tick()
+        since_pad = (now - engine.last_pad_tick) & 0xFFFFFFFF
+        # Windows' last-input time includes real keyboard/mouse but not the controller; XCon's
+        # own simulated input happens together with controller activity. So if it is more than
+        # a moment newer than the controller's, a real keyboard or mouse was used since.
+        gap = (_last_input_tick() - engine.last_pad_tick) & 0xFFFFFFFF
+        pad_was_last = gap < 700 or gap > 0x80000000
+        active = (s.get("autoKeyboard", True) and engine.enabled and engine.connected
+                  and since_pad < 15000 and pad_was_last) or (kb.visible and kb.auto)
+        if not active:
+            watching = False
+            continue
+        try:
+            changed, text = tf.poll()
+        except Exception:
+            continue
+        if not watching:          # just started watching: take the current focus as the baseline
+            watching = True
+            continue
+        if not changed:
+            continue
+        if text and not kb.visible and pad_was_last and s.get("autoKeyboard", True):
+            kb.show(auto=True)
+        elif not text and kb.visible and kb.auto:
+            kb.hide()
+
+
 # --------------------------------------------------------------------------
 # Engine
 # --------------------------------------------------------------------------
@@ -648,6 +705,7 @@ class Engine(threading.Thread):
         self._last_packet = None
         self._packet_times = collections.deque()
         self.kb = None              # XCon's controller keyboard (padkeys.PadKeyboard), if available
+        self.last_pad_tick = 0      # GetTickCount() of the last real controller activity
 
     # -- config -------------------------------------------------------------
     def set_config(self, cfg):
@@ -879,6 +937,8 @@ class Engine(threading.Thread):
         buttons = frozenset(buttons)
         pressed, released = buttons - self.prev, self.prev - buttons
         self.prev = buttons
+        if pressed or max(abs(st.lx), abs(st.ly), abs(st.rx), abs(st.ry)) > 0.35:
+            self.last_pad_tick = _tick()
 
         if now < self.suspended_until:  # UI is listening for a button: no output
             self._publish(st, buttons)
@@ -1374,6 +1434,7 @@ def main():
             engine.kb = padkeys.PadKeyboard(out)
             engine.kb.start()
             engine.kb.wait_ready()
+            threading.Thread(target=keyboard_auto_open, args=(engine, engine.kb), daemon=True).start()
         except Exception as e:  # falls back to the Windows on-screen keyboard
             print("controller keyboard unavailable:", e, file=sys.stderr)
             engine.kb = None
