@@ -217,6 +217,29 @@ details.tech pre{white-space:pre-wrap;word-break:break-all;font:11.5px/1.5 var(-
 
 /* ---------- tester dashboard ---------- */
 .strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.credit{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.credit a{display:inline-flex;align-items:center;gap:5px;color:var(--muted);text-decoration:none;border-radius:6px;padding:2px 4px}
+.credit a:hover{color:var(--fg)}
+.credit a:focus-visible{outline:2px solid var(--accent-2);outline-offset:1px}
+.credit svg.i{width:13px;height:13px}
+.slot-profiles{display:grid;gap:6px}
+.sp-row{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,200px);align-items:center;gap:10px}
+.sp-row .pn{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--field);font-weight:700;font-size:12px;color:var(--muted)}
+.sp-row .pn.live{background:var(--accent-soft);color:var(--fg)}
+.sp-name{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pads{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.pads[hidden]{display:none}
+.pad-chip{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 14px 6px 8px;border-radius:12px;border:1px solid var(--line);background:var(--raised);color:var(--muted);text-align:left;transition:border-color .15s,background .15s,color .15s}
+.pad-chip:hover{border-color:var(--line-2);color:var(--fg)}
+.pad-chip[aria-pressed=true]{border-color:var(--accent-2);background:var(--accent-soft);color:var(--fg)}
+.pad-chip .pn{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--field);font-weight:700;font-size:12px;color:var(--fg)}
+.pad-chip[aria-pressed=true] .pn{background:var(--accent-2);color:#fff}
+.pad-chip b{display:block;font-size:13px;font-weight:600;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad-chip small{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.pad-chip small svg.i{width:12px;height:12px}
+.pad-chip.flash{animation:padflash .5s ease-out}
+@keyframes padflash{from{box-shadow:0 0 0 3px var(--accent-soft)}to{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.pad-chip.flash{animation:none}}
 .tile2{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0;display:flex;flex-direction:column;gap:1px}
 .tile2 small{font-size:10.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--faint);white-space:nowrap}
 .tile2 b{font:600 19px var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
@@ -341,7 +364,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 5px rgba(
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#C9CED6;transition:transform .22s var(--ease),background .2s}
 .sw:checked{background:var(--accent-2)}
 .sw:checked::after{transform:translateX(16px);background:#fff}
-.tune-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;max-width:1200px}
+.tune-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;max-width:1200px;margin-inline:auto}
 .viz-grid{display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:center}
 svg.viz{width:150px;height:150px}
 .viz-ring{fill:#0B0D11;stroke:rgba(255,255,255,.14);stroke-width:2}
@@ -366,7 +389,7 @@ svg.curve{width:100%;height:auto;display:block}
 .trig-bar.over i{background:linear-gradient(90deg,var(--accent-2),#d9d3ff)}
 .trig-bar em{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--danger)}
 .trig-lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
-.narrow{max-width:780px;display:flex;flex-direction:column;gap:16px}
+.narrow{max-width:780px;margin-inline:auto;display:flex;flex-direction:column;gap:16px}
 .prof-row{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--field);margin-bottom:8px}
 .prof-row.active{border-color:var(--accent-line);background:var(--accent-soft)}
 .prof-row .name{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -539,6 +562,7 @@ input[type=number]::-webkit-inner-spin-button{opacity:.4}
     <!-- TEST -->
     <section class="page" id="page-test" aria-label="Controller tester">
       <div class="banner" id="mouseBanner" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>PC control is on, so buttons you press while testing also click, type and run sequences.</span><span class="spacer"></span><button class="btn sm" id="pauseMouse">Pause PC control</button></div>
+      <div class="pads" id="padSwitch" role="group" aria-label="Connected controllers" hidden></div>
       <div class="strip" id="strip">
         <div class="tile2" title="How often the controller actually sends new input, timed between its reports while a stick moves. Web testers read the controller once per screen refresh, so they can't show more than 60–144 Hz."><small>Report rate</small><b><span id="rateVal">–</span><i>Hz</i></b><span class="sub" id="rateSub">spin a stick to measure</span></div>
         <div class="tile2" title="The polling interval the controller asked Windows for when it connected over USB. This is the most often Windows will collect its input."><small>USB interval</small><b><span id="pollVal">–</span><i id="pollUnit">Hz</i></b><span class="sub" id="pollSub">requested by the device</span></div>
@@ -581,7 +605,7 @@ input[type=number]::-webkit-inner-spin-button{opacity:.4}
         <div class="card"><div class="card-h"><h3>Event log</h3><span class="spacer"></span><button class="icon-xs" id="clearLog" title="Clear log" aria-label="Clear log"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M9 6V4h6v2"/></svg></button></div>
           <ul class="log" id="log"><li class="up">Button presses show up here with how long they were held.</li></ul></div>
         <div class="card full" id="othersCard" hidden>
-          <div class="card-h"><div><h3>Other controllers seen by Windows</h3><p>PlayStation, Switch and other non-XInput pads appear here while this window is focused. Press a button on one to wake it up.</p></div></div>
+          <div class="card-h"><div><h3>Other controllers seen by Windows</h3><p>Press a button on one to wake it up.</p></div></div>
           <div id="others"></div>
         </div>
       </div>
@@ -649,6 +673,7 @@ const IC = {
   toggle:'<rect x="1" y="6" width="22" height="12" rx="6"/><circle cx="16" cy="12" r="3"/>',
   usb:'<circle cx="10" cy="7" r="1"/><circle cx="4" cy="20" r="1"/><path d="M4.7 19.3 19 5M21 3l-3 1 2 2zM9.26 7.68 5 12l2 5M10 14l5 2 3.5-3.5M18 12l1-1 1 1-1 1z"/>',
   bt:'<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
+  github:'<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65S8.93 17.38 9 18v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
   wifi:'<path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0"/>',
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
@@ -744,7 +769,7 @@ let page = "test", selected = "A", xi = {}, frame = {buttons:new Set()}, prevPre
 let devInfo = {devices:[], slots:[]};
 let listening = false, listenTimer = 0, recording = false, recStep = null, recMods = new Set();
 let pendingDelete = null, renaming = null, confirmReset = false, renamingDevice = false;
-const prof = () => cfg.profiles[cfg.activeProfile];
+const prof = () => cfg.profiles[effProfile()];   // the profile the controller in use runs
 const comboSet = () => new Set(cfg.settings.toggleCombo || []);
 
 /* ================= saving ================= */
@@ -1009,7 +1034,7 @@ const nick = d => { const n = cfg && cfg.settings.deviceNames; if (!n) return nu
   return n[devKey(d)] || n[`${d.vid || "?"}:${d.pid || "?"}:${d.title || ""}`] || null; };
 const FAMILY = {xbox360:"Xbox 360", xboxone:"Xbox One", xboxseries:"Xbox Series", ps3:"PlayStation 3", ps4:"PlayStation 4", ps5:"PlayStation 5", switch:"Nintendo Switch", steam:"Steam", generic:"Generic"};
 function connLabel(d){
-  const s = d.slotInfo || {}, b = xi.battery;
+  const s = d.slotInfo || {}, b = s.battery !== undefined && s.slot !== xi.slot ? s.battery : xi.battery;
   if (d.bus === "bluetooth") return ["bt","Bluetooth"];
   if (s.wireless || d.receiver || (b && !["wired","unknown","disconnected"].includes(b.type))) return ["wifi","Wireless receiver"];
   if (d.bus === "usb") return ["usb","USB cable"];
@@ -1091,8 +1116,35 @@ function saveDevName(){
 }
 async function loadDevices(){
   try { devInfo = await api("/api/devices"); } catch {}
-  renderHeader(); if (!renamingDevice) renderDevCard();
+  renderHeader(); if (!renamingDevice) renderDevCard(); renderPadSwitch();
+  if (page === "settings" && !document.activeElement?.closest?.("#settings select, #settings input")) renderSettings();
 }
+function slotDevice(slot){
+  const dev = slot && slot.device != null ? devInfo.devices[slot.device] : null;
+  return Object.assign({}, dev || {}, {slotInfo: slot});
+}
+let lastPadSwitch = "";
+function renderPadSwitch(){
+  const el = $("#padSwitch"), slots = (devInfo.slots || []).filter(s => (xi.pads || []).includes(s.slot));
+  if (frame.source !== "xinput" || slots.length < 2){ el.hidden = true; lastPadSwitch = ""; return; }
+  const key = slots.map(s => s.slot).join(",") + "|" + xi.slot + "|" + JSON.stringify(cfg?.settings?.slotProfiles || {});
+  if (key === lastPadSwitch) return;
+  const moved = lastPadSwitch && lastPadSwitch.split("|")[1] !== String(xi.slot);
+  lastPadSwitch = key; el.hidden = false;
+  const own = cfg?.settings?.slotProfiles || {};
+  el.innerHTML = slots.map(s => {
+    const d = slotDevice(s), [ic, conn] = connLabel(d), on = s.slot === xi.slot;
+    const prof = own[s.slot] ? ` · ${esc(own[s.slot])}` : "";
+    return `<button class="pad-chip ${on && moved ? "flash" : ""}" data-slot="${s.slot}" aria-pressed="${on}" title="${on ? "This controller is in use" : "Show this controller. Pressing a button on it also switches to it."}">
+      <span class="pn">P${s.slot + 1}</span><span><b>${esc(nick(d) || d.title || "Controller")}</b><small>${icon(ic)}${esc(conn)}${prof}</small></span></button>`;
+  }).join("");
+}
+$("#padSwitch").addEventListener("click", e => {
+  const b = e.target.closest("[data-slot]"); if (!b) return;
+  const slot = +b.dataset.slot;
+  if (String(cfg.settings.controllerSlot) === "auto") api("/api/slot", {slot}).catch(() => {});
+  else { cfg.settings.controllerSlot = String(slot); changed(); toast(`Using Player ${slot + 1} only`); }
+});
 
 /* ================= tester ================= */
 let log = [], downAt = {};
@@ -1293,13 +1345,13 @@ const F = {
 };
 function slider(path, label, min, max, step, fmt, help){
   const v = getPath(path), pct = ((v - min) / (max - min)) * 100, id = "s-" + path.replace(/\./g, "-");
-  return `<div class="slider"><div class="t"><label for="${id}">${label}</label><output for="${id}" data-out="${path}">${fmt(v)}</output></div>
+  return `<div class="slider"${help ? ` title="${help}"` : ""}><div class="t"><label for="${id}">${label}</label><output for="${id}" data-out="${path}">${fmt(v)}</output></div>
     <input type="range" id="${id}" data-fid="${id}" data-path="${path}" data-fmt="${fmt.name}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${pct}%">
-    ${help ? `<small>${help}</small>` : ""}</div>`;
+    </div>`;
 }
 function sw(path, title, sub){
   const id = "w-" + path.replace(/\./g, "-");
-  return `<div class="sw-row"><label class="t" for="${id}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</label>
+  return `<div class="sw-row"${sub ? ` title="${sub}"` : ""}><label class="t" for="${id}"><b>${title}</b></label>
     <input type="checkbox" role="switch" class="sw" id="${id}" data-fid="${id}" data-path="${path}" ${getPath(path) ? "checked" : ""}></div>`;
 }
 function seg(items, current, attr, label){
@@ -1354,7 +1406,7 @@ function renderEditor(){
       .map(([t, l]) => `<button class="tile" data-fid="tile-${t}" data-type="${t}" aria-pressed="${tileType === t}">${icon(t)}${l}</button>`).join("")}</div>`;
   if (tileType === "mouse"){
     h += `<span class="label">Mouse button</span>${seg([["left","Left"],["right","Right"],["middle","Middle"],["x1","Back"],["x2","Forward"],["double","Double-click"]], a.type === "double_click" ? "double" : a.button, "mbtn", "Mouse button")}
-      <p class="hint">Holding the controller button holds the mouse button, so you can drag and select.</p>`;
+      `;
   } else if (a.type === "key"){
     const keys = a.keys || [], main = keys.find(k => !MODS.includes(k)) || "";
     h += `<span class="label">Shortcut</span>
@@ -1391,8 +1443,8 @@ function renderEditor(){
         <button class="btn sm" data-madd="scroll">${icon("scroll")}Scroll</button>
         <button class="btn sm" data-madd="wait">${icon("clock")}Pause</button>
       </div>
-      <p class="hint">Steps run top to bottom when you press the button. Text is typed exactly as written, emoji and accents included.</p>`;
-  } else h += `<p class="hint">This button does nothing while PC control is on, so games can still use it normally.</p>`;
+      `;
+  } else h += `<p class="hint">Passes through to games.</p>`;
   h += `<div style="margin-top:18px"><button class="btn ghost sm" data-fid="resetbtn" id="resetBtn">${icon("reset")}Reset to default</button></div>`;
   el.innerHTML = h;
 }
@@ -1516,7 +1568,7 @@ function curveSvg(kind){
 }
 function renderTune(){
   $("#tune").innerHTML = `
-    <div class="card"><div class="card-h"><div><h3>Cursor</h3><p>How the pointer responds to the stick set to Cursor</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>Cursor</h3></div></div>
       ${curveSvg("pointer")}
       ${slider("p.pointer.speed","Top speed",200,5000,50,F.px,"Cursor speed with the stick pushed all the way")}
       ${slider("p.pointer.curve","Response curve",1,4,0.1,F.pow,"Higher means finer control near the center and faster at the edge")}
@@ -1524,7 +1576,7 @@ function renderTune(){
       ${slider("p.pointer.accelRamp","Boost ramp time",0.1,2,0.05,F.sec)}
       ${slider("p.pointer.precision","Precision speed",0.05,0.9,0.01,F.pct,"Cursor speed while a Precision button is held")}
       ${slider("p.pointer.turbo","Turbo multiplier",1.2,5,0.1,F.x,"Cursor speed while a Turbo button is held")}</div>
-    <div class="card"><div class="card-h"><div><h3>Scrolling</h3><p>For the stick set to Scroll and for scroll buttons</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>Scrolling</h3></div></div>
       ${curveSvg("scroll")}
       ${slider("p.scroll.speed","Scroll speed",2,60,1,F.nps,"Wheel notches per second at full push")}
       ${slider("p.scroll.curve","Response curve",1,4,0.1,F.pow)}
@@ -1534,7 +1586,7 @@ function renderTune(){
       ${sw("p.scroll.invertX","Invert horizontal scroll")}</div>
     ${stickCard("leftStick","Left stick")}
     ${stickCard("rightStick","Right stick")}
-    <div class="card"><div class="card-h"><div><h3>Triggers</h3><p>How far to pull LT and RT before they count as pressed</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>Triggers</h3></div></div>
       <div class="trig-lbl"><span>LT</span><span data-tv="lt">0%</span></div><div class="trig-bar" data-trig="lt"><i></i><em></em></div>
       <div class="trig-lbl"><span>RT</span><span data-tv="rt">0%</span></div><div class="trig-bar" data-trig="rt"><i></i><em></em></div>
       ${slider("p.triggerThreshold","Press point",0.05,0.95,0.01,F.pct)}</div>`;
@@ -1578,7 +1630,7 @@ function uniqueName(base){ let n = base.trim().slice(0, 40) || "Profile", i = 2,
 function renderProfiles(){
   const names = Object.keys(cfg.profiles);
   $("#profiles").innerHTML = `
-    <div class="card"><div class="card-h"><div><h3>Your profiles</h3><p>Each profile has its own mapping and movement settings. Map a button to Next profile to switch from the controller.</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>Your profiles</h3><p>Map a button to Next profile to switch from the controller.</p></div></div>
       ${names.map(n => {
         const active = n === cfg.activeProfile, en = esc(n);
         if (renaming === n) return `<div class="prof-row active"><input type="text" id="renameInput" data-fid="rename" value="${en}" maxlength="40" aria-label="New name"><button class="btn sm primary" data-act="rename-save">Save</button><button class="btn sm ghost" data-act="rename-cancel">Cancel</button></div>`;
@@ -1589,11 +1641,11 @@ function renderProfiles(){
           <button class="icon-sm" data-act="export" title="Export to file" aria-label="Export ${en}">${icon("download")}</button>
           ${names.length > 1 ? (pendingDelete === n ? `<button class="icon-sm confirm" data-act="del">Delete?</button>` : `<button class="icon-sm" data-act="del" title="Delete" aria-label="Delete ${en}">${icon("trash")}</button>`) : ""}</div>`;
       }).join("")}</div>
-    <div class="card"><div class="card-h"><div><h3>New profile</h3><p>Starts from the default layout</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>New profile</h3></div></div>
       <div class="row"><input type="text" id="newName" data-fid="newname" placeholder="e.g. Browsing, Media, Presentations" maxlength="40" aria-label="New profile name" style="flex:1;min-width:0">
       <button class="btn primary" data-act="create">${icon("plus")}Create</button></div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="import">${icon("upload")}Import from file</button><input type="file" id="importFile" accept=".json,application/json" hidden></div></div>
-    <div class="card"><div class="card-h"><div><h3>Reset “${esc(cfg.activeProfile)}”</h3><p>Restore every mapping and setting in the active profile to the defaults</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>Reset “${esc(cfg.activeProfile)}”</h3></div></div>
       <button class="btn danger" data-act="reset">${icon("reset")}${confirmReset ? "Click again to reset" : "Reset profile"}</button></div>`;
 }
 $("#profiles").addEventListener("click", e => {
@@ -1614,6 +1666,7 @@ $("#profiles").addEventListener("click", e => {
     if (pendingDelete !== name){ pendingDelete = name; renderPage(); setTimeout(() => { if (pendingDelete === name){ pendingDelete = null; if (page === "profiles") renderPage(); } }, 3500); return; }
     delete cfg.profiles[name]; pendingDelete = null;
     if (cfg.activeProfile === name) cfg.activeProfile = Object.keys(cfg.profiles)[0];
+    for (const [k, v] of Object.entries(cfg.settings.slotProfiles || {})) if (v === name) delete cfg.settings.slotProfiles[k];
     changed(); renderProfileSelect(); toast(`Deleted “${name}”`);
   } else if (act === "create"){
     const n = uniqueName($("#newName").value || "New profile");
@@ -1643,17 +1696,24 @@ function saveRename(){
     const n = cfg.profiles[v] ? uniqueName(v) : v;
     cfg.profiles = Object.fromEntries(Object.entries(cfg.profiles).map(([k, p]) => [k === old ? n : k, p]));
     if (cfg.activeProfile === old) cfg.activeProfile = n;
+    for (const [k, v] of Object.entries(cfg.settings.slotProfiles || {})) if (v === old) cfg.settings.slotProfiles[k] = n;
     changed(); renderProfileSelect();
   } else renderPage();
 }
-function renderProfileSelect(){ $("#profileSelect").innerHTML = Object.keys(cfg.profiles).map(n => `<option ${n === cfg.activeProfile ? "selected" : ""}>${esc(n)}</option>`).join(""); }
-$("#profileSelect").addEventListener("change", e => { cfg.activeProfile = e.target.value; changed(); toast(`Using “${e.target.value}”`); });
+function effProfile(){ const own = (cfg.settings.slotProfiles || {})[xi.slot]; return own && cfg.profiles[own] ? own : cfg.activeProfile; }
+function renderProfileSelect(){ const cur = effProfile(); $("#profileSelect").innerHTML = Object.keys(cfg.profiles).map(n => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join(""); }
+$("#profileSelect").addEventListener("change", e => {
+  const own = cfg.settings.slotProfiles || {};
+  if (own[xi.slot] != null){ own[xi.slot] = e.target.value; toast(`Player ${xi.slot + 1} uses “${e.target.value}”`); }
+  else { cfg.activeProfile = e.target.value; toast(`Using “${e.target.value}”`); }
+  changed(); renderPadSwitch();
+});
 
 /* ================= settings ================= */
 function renderSettings(){
   const s = cfg.settings, combo = (s.toggleCombo || []).join(",");
   $("#settings").innerHTML = `
-    <div class="card"><div class="card-h"><div><h3>PC control</h3><p>Switch the controller between driving Windows and normal gaming</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>PC control</h3></div></div>
       ${sw("s.startEnabled","On when XCon starts")}
       ${sw("s.autoKeyboard","Open the keyboard for text boxes","When you select a text box with the controller, the XCon keyboard opens. Works in most apps")}
       ${sw("s.keyboardAutoHide","Hide the keyboard when you type or click","Using your real keyboard or mouse closes it")}
@@ -1664,36 +1724,48 @@ function renderSettings(){
       <div class="row"><div class="keycaps hk ${hkRecording ? "recording" : ""}" id="hkCaps">${hkRecording ? `<span class="empty">Press a combination with Ctrl, Alt, Shift or Win…</span>` : (s.hotkey ? s.hotkey.split("+").map(k => `<span class="keycap">${esc(keyLabel(k))}</span>`).join(`<span class="plus">+</span>`) : `<span class="empty">Off</span>`)}</div>
         <button class="btn rec-btn ${hkRecording ? "on" : ""}" id="hkRec"><span class="rec-dot"></span>${hkRecording ? "Cancel" : "Change"}</button>
         ${s.hotkey ? `<button class="btn ghost" id="hkOff">Turn off</button>` : `<button class="btn ghost" id="hkDefault">Use Ctrl + Alt + X</button>`}</div>
-      <p class="hint">${!s.hotkey ? "No keyboard shortcut. You can still use the tray icon or the controller combo." : meta.hotkeyOk === false ? `<span style="color:var(--warn)">Another app already uses this shortcut. Pick a different one.</span>` : "Works from any app, even when XCon is in the tray."}</p></div>
-    <div class="card"><div class="card-h"><div><h3>Controller</h3><p>PC control works with Xbox and other XInput controllers. The tester also shows PlayStation, Switch and other pads.</p></div></div>
-      <span class="label" style="margin-top:0">Use controller</span>
-      <select data-fid="slot" id="slotSel" style="width:100%" aria-label="Controller slot">${[["auto","First one connected"],["0","Player 1"],["1","Player 2"],["2","Player 3"],["3","Player 4"]].map(([v, t]) => `<option value="${v}" ${String(s.controllerSlot) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <p class="hint">${meta.hotkeyOk === false && s.hotkey ? `<span style="color:var(--warn)">Another app already uses this shortcut. Pick a different one.</span>` : ""}</p></div>
+    <div class="card"><div class="card-h"><div><h3>Controller</h3></div></div>
+      <span class="label" style="margin-top:0">Which controller drives the PC</span>
+      <select data-fid="slot" id="slotSel" style="width:100%" aria-label="Which controller drives the PC">${[["auto","Any: the one you used last"],["0","Player 1 only"],["1","Player 2 only"],["2","Player 3 only"],["3","Player 4 only"]].map(([v, t]) => `<option value="${v}" ${String(s.controllerSlot) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <span class="label">Profile for each controller</span>
+      <div class="slot-profiles">${[0,1,2,3].map(i => { const live = (xi.pads || []).includes(i), d = live ? slotDevice((devInfo.slots || []).find(x => x.slot === i)) : null, v = (s.slotProfiles || {})[i] || "";
+        return `<label class="sp-row"><span class="pn ${live ? "live" : ""}">P${i + 1}</span><span class="sp-name">${live ? esc(nick(d) || d.title || "Controller") : "Not connected"}</span>
+          <select data-slotprof="${i}" aria-label="Profile for player ${i + 1}"><option value="" ${v ? "" : "selected"}>Main profile (${esc(cfg.activeProfile)})</option>${Object.keys(cfg.profiles).map(n => `<option ${n === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`; }).join("")}</div>
+      
       <div style="height:6px"></div>${sw("s.rumble","Vibration feedback","Short buzz when PC control turns on or off")}
       <span class="label">Controller color in previews</span>
       <div class="swatches" role="group" aria-label="Controller color">${Object.entries(THEMES).map(([k, t]) => `<button class="swatch" data-theme="${k}" aria-pressed="${(s.bodyColor || "carbon") === k}"><i style="background:linear-gradient(160deg,${t.f1},${t.f2})"></i>${t.label}</button>`).join("")}</div></div>
-    <div class="card"><div class="card-h"><div><h3>Cursor engine</h3><p>Advanced</p></div></div>
+    <div class="card"><div class="card-h"><div><h3>Cursor engine</h3></div></div>
       <span class="label" style="margin-top:0">Movement method</span>
       ${seg([["absolute","Precise"],["relative","Game-friendly"]], s.moveMethod, "mm", "Movement method")}
-      <p class="hint">${s.moveMethod === "absolute" ? "Exact and unaffected by Windows pointer acceleration. Best for the desktop." : "Sends raw mouse motion. Use this if a game ignores the cursor."}</p>
       <span class="label">Update rate</span>
       ${seg([[60,"60 Hz"],[125,"125 Hz"],[250,"250 Hz"],[500,"500 Hz"]].map(([v, t]) => [String(v), t]), String(s.pollHz), "hz", "Update rate")}
-      <p class="hint">Higher is smoother but uses a little more CPU. 250 Hz suits most laptops. The tester always reads at 1000 Hz.</p></div>
+      </div>
     <div class="card"><div class="card-h"><h3>App</h3></div>
-      <div class="sw-row" style="border-top:0"><label class="t" for="startupSw"><b>Launch at Windows sign-in</b><span>Runs quietly in the background, ready for PC control</span></label>
+      <div class="sw-row" style="border-top:0"><label class="t" for="startupSw"><b>Launch at Windows sign-in</b></label>
         <input type="checkbox" role="switch" class="sw" id="startupSw" data-fid="startup" ${meta.startup ? "checked" : ""}></div>
       <dl class="kv" style="margin-top:10px"><dt>Version</dt><dd>${esc(meta.version || "")}${meta.demo ? " · demo mode" : ""}</dd><dt>Settings</dt><dd class="mono" style="font-size:12px">${esc(meta.configFile || "")}</dd></dl>
+      <p class="credit">Built by Yaminichandra K J · <a href="https://github.com/yaminichandrakj/xcon" id="repoLink">${icon("github")}Source on GitHub</a></p>
       <div class="row" style="margin-top:14px"><button class="btn danger" id="quitBtn2">${icon("power")}Quit XCon</button></div></div>`;
 }
 $("#settings").addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "comboSel"){ cfg.settings.toggleCombo = t.value ? t.value.split(",") : []; changed(); }
-  if (t.id === "slotSel"){ cfg.settings.controllerSlot = t.value; changed(); }
+  if (t.id === "slotSel"){ cfg.settings.controllerSlot = t.value; changed(); renderSettings(); }
+  if (t.dataset.slotprof != null){
+    const own = cfg.settings.slotProfiles = cfg.settings.slotProfiles || {};
+    if (t.value) own[t.dataset.slotprof] = t.value; else delete own[t.dataset.slotprof];
+    changed(); renderProfileSelect(); renderPadSwitch();
+    toast(t.value ? `Player ${+t.dataset.slotprof + 1} uses “${t.value}”` : `Player ${+t.dataset.slotprof + 1} uses the main profile`);
+  }
   if (t.id === "startupSw"){
     try { const r = await api("/api/startup", {on:t.checked}); meta.startup = r.startup; toast(r.startup ? "Will launch at sign-in" : "Won't launch at sign-in"); }
     catch { t.checked = !t.checked; toast("Couldn't change the startup setting"); }
   }
 });
 $("#settings").addEventListener("click", e => {
+  if (e.target.closest("#repoLink")){ e.preventDefault(); api("/api/repo", {}).catch(() => {}); return; }
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.mm){ cfg.settings.moveMethod = t.dataset.mm; changed(); }
   if (t.dataset.hz){ cfg.settings.pollHz = +t.dataset.hz; changed(); }
@@ -1716,10 +1788,12 @@ async function quit(){ try { await api("/api/quit", {}); } catch {} $("#stopped"
 /* ================= live loop ================= */
 let lastConnKey = "";
 function onStream(s){
+  const slotChanged = cfg && xi && s.slot !== xi.slot;
   xi = s;
+  if (slotChanged){ renderProfileSelect(); renderPadSwitch(); if (page === "map" || page === "tune") renderPage(); }
   if ($("#modeSwitch").getAttribute("aria-checked") !== String(!!s.enabled)) setModeUI(!!s.enabled);
   $("#modeSwitch").style.setProperty("--combo", s.comboProgress || 0);
-  if (cfg && s.profile && s.profile !== cfg.activeProfile && !saving && !loadConfig.busy){ loadConfig.busy = true; loadConfig().finally(() => loadConfig.busy = false); }
+  if (cfg && s.mainProfile && (s.mainProfile !== cfg.activeProfile || s.profile !== effProfile()) && !saving && !loadConfig.busy){ loadConfig.busy = true; loadConfig().finally(() => loadConfig.busy = false); }
 }
 function tick(){
   const pads = page === "test" ? browserPads() : [];
@@ -1729,7 +1803,7 @@ function tick(){
     const gp = pads.find(p => !isXInputPad(p) && p.mapping === "standard");
     frame = gp ? gpFrame(gp) : {connected:false, buttons:new Set()};
   }
-  const key = frame.connected + "|" + frame.source + "|" + (frame.name || "") + "|" + xi.slot;
+  const key = frame.connected + "|" + frame.source + "|" + (frame.name || "") + "|" + xi.slot + "|" + (xi.pads || []).join(",");
   if (key !== lastConnKey){ lastConnKey = key; loadDevices(); }
   if (page === "test"){ padTest.update(frame); padTest.tick(); updateTester(frame); renderOthers(pads); }
   if (page === "map"){

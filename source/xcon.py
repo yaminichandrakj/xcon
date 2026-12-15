@@ -37,7 +37,8 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.3.0"
+VERSION = "4.4.0"
+REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
 # RES: bundled read-only files (ui/). HERE: where settings live (next to the .exe or script).
@@ -116,6 +117,7 @@ DEFAULT_CONFIG = {
         "toggleHoldMs": 600,
         "rumble": True,
         "controllerSlot": "auto",
+        "slotProfiles": {},         # player slot -> profile name, for controllers with their own
         "moveMethod": "absolute",
         "pollHz": 250,
         "deviceNames": {},
@@ -163,6 +165,10 @@ def normalize_config(cfg):
     cfg["profiles"] = clean
     if cfg["activeProfile"] not in clean:
         cfg["activeProfile"] = next(iter(clean))
+    sp = cfg["settings"].get("slotProfiles")
+    cfg["settings"]["slotProfiles"] = {str(k): v for k, v in sp.items()
+                                       if str(k) in ("0", "1", "2", "3") and v in clean} \
+        if isinstance(sp, dict) else {}
     return cfg
 
 
@@ -312,6 +318,7 @@ class XInputPad:
         self._caps.restype = wintypes.DWORD
         self.slot = None
         self._next_scan = 0.0
+        self._live = set()
         self._st = XINPUT_STATE()
 
     def _poll(self, i):
@@ -350,10 +357,26 @@ class XInputPad:
                     return st
         return None
 
-    def rumble(self, strength, seconds, right=None):
-        if self.slot is None:
+    def read_all(self):
+        """State of every connected controller, {slot: PadState}. Connected slots are read each
+        call; empty slots are probed once a second because probing them is slow."""
+        now = time.perf_counter()
+        scan = now >= self._next_scan
+        if scan:
+            self._next_scan = now + 1.0
+        out = {}
+        for i in range(4):
+            if i in self._live or scan:
+                st = self._poll(i)
+                if st:
+                    out[i] = st
+        self._live = set(out)
+        return out
+
+    def rumble(self, strength, seconds, right=None, slot=None):
+        slot = self.slot if slot is None else slot
+        if slot is None:
             return
-        slot = self.slot
         lv = int(65535 * max(0.0, min(1.0, strength)))
         rv = lv if right is None else int(65535 * max(0.0, min(1.0, right)))
 
@@ -386,11 +409,12 @@ class XInputPad:
                    rumble=bool(base.Vibration.wLeftMotorSpeed or base.Vibration.wRightMotorSpeed))
         return out
 
-    def battery(self):
-        if self.slot is None or self._batt is None:
+    def battery(self, slot=None):
+        slot = self.slot if slot is None else slot
+        if slot is None or self._batt is None:
             return None
         info = XINPUT_BATTERY_INFORMATION()
-        if self._batt(self.slot, 0, ctypes.byref(info)) != 0:
+        if self._batt(slot, 0, ctypes.byref(info)) != 0:
             return None
         return {"type": BATTERY_TYPES.get(info.BatteryType, "unknown"),
                 "level": int(info.BatteryLevel)}
@@ -415,15 +439,25 @@ class DemoPad:
                                                                   sum(XI_BITS[b] for b in btn))
         return PadState(frozenset(btn), lt, rt, lx, ly, rx, ry, raw, int(t * 250))
 
-    def rumble(self, strength, seconds, right=None):
+    def read_all(self):
+        st = self.read()
+        t = time.perf_counter() - self.t0
+        lx, ly = 0.5 * math.sin(t * 0.7), 0.0
+        second = PadState(frozenset(), 0.0, 0.0, lx, ly, 0.0, 0.0,
+                          (int(lx * 32767), 0, 0, 0, 0, 0, 0), int(t * 125))
+        return {0: st, 1: second}
+
+    def rumble(self, strength, seconds, right=None, slot=None):
         pass
 
     def caps(self, slot):
+        if slot not in (0, 1):
+            return None
         return {"vid": "045E", "pid": "028E", "version": "0114", "subtype": "Gamepad",
-                "wireless": False, "ffb": False, "voice": False, "rumble": True}
+                "wireless": slot == 1, "ffb": False, "voice": False, "rumble": True}
 
-    def battery(self):
-        return {"type": "wired", "level": 3}
+    def battery(self, slot=None):
+        return {"type": "wired", "level": 3} if not slot else {"type": "alkaline", "level": 2}
 
 
 # --------------------------------------------------------------------------
@@ -752,6 +786,10 @@ class Engine(threading.Thread):
         self.accel_t = 0.0
         self.stick_dirs = {"leftStick": frozenset(), "rightStick": frozenset()}
         self.connected = False
+        self.active_slot = None     # the controller driving the PC right now
+        self.slot_prev = {}         # last buttons seen on every controller, to spot who is in use
+        self.want_slot = None       # a controller picked in the UI
+        self.pads = []              # slots of every connected controller
         self.battery = None
         self._next_batt = 0.0
         self.snapshot = {}
@@ -765,12 +803,18 @@ class Engine(threading.Thread):
     # -- config -------------------------------------------------------------
     def set_config(self, cfg):
         with self.lock:
-            if cfg["activeProfile"] != self.cfg["activeProfile"]:
+            if self.profile_name(cfg) != self.profile_name():
                 self._release_everything()
             self.cfg = cfg
 
+    def profile_name(self, cfg=None):
+        """The profile in use: the active controller's own one if it has one, else the main one."""
+        cfg = cfg or self.cfg
+        own = (cfg["settings"].get("slotProfiles") or {}).get(str(self.active_slot))
+        return own if own in cfg["profiles"] else cfg["activeProfile"]
+
     def profile(self):
-        return self.cfg["profiles"][self.cfg["activeProfile"]]
+        return self.cfg["profiles"][self.profile_name()]
 
     def set_enabled(self, on, feedback=True):
         on = bool(on)
@@ -922,9 +966,14 @@ class Engine(threading.Thread):
         names = list(self.cfg["profiles"])
         if len(names) < 2:
             return
-        i = names.index(self.cfg["activeProfile"])
+        cur = self.profile_name()
         new = copy.deepcopy(self.cfg)
-        new["activeProfile"] = names[(i + 1) % len(names)]
+        nxt = names[(names.index(cur) + 1) % len(names)]
+        own = new["settings"].get("slotProfiles") or {}
+        if str(self.active_slot) in own:     # this controller has its own profile: cycle that
+            own[str(self.active_slot)] = nxt
+        else:
+            new["activeProfile"] = nxt
         self._release_everything()
         self.cfg = new
         self.pad.rumble(0.35, 0.08)
@@ -959,7 +1008,7 @@ class Engine(threading.Thread):
 
     def _frame(self, now, dt):
         settings = self.cfg["settings"]
-        st = self.pad.read(settings.get("controllerSlot", "auto"))
+        st = self._pick_pad(settings.get("controllerSlot", "auto"))
         if st is None:
             if self.connected:
                 self._release_everything()
@@ -1051,6 +1100,63 @@ class Engine(threading.Thread):
                     hold[1] = now + 1.0 / rate
         self._publish(st, buttons)
 
+    def _pick_pad(self, pref):
+        """Read every controller and return the state of the one that drives the PC.
+
+        "auto": whichever controller was used last; pressing a button or pushing a stick on
+        another one hands control to it (that press counts). A number pins one player slot."""
+        if not hasattr(self.pad, "read_all"):       # simple single-controller pads (tests)
+            st = self.pad.read(pref)
+            self.active_slot = getattr(self.pad, "slot", 0) if st else None
+            self.pads = [self.active_slot] if st else []
+            return st
+        states = self.pad.read_all()
+        self.pads = sorted(states)
+        cur = {}
+        for slot, st in states.items():
+            b = set(st.buttons)
+            if st.lt >= 0.35:
+                b.add("LT")
+            if st.rt >= 0.35:
+                b.add("RT")
+            if max(abs(st.lx), abs(st.ly), abs(st.rx), abs(st.ry)) > 0.5:
+                b.add("_STICK")     # counts once, when pushed, not while it's held
+            cur[slot] = frozenset(b)
+        new, handoff = self.active_slot, False
+        if pref != "auto":
+            try:
+                new = int(pref)
+            except (TypeError, ValueError):
+                new = 0
+        else:
+            if new not in states:
+                new = None
+            if self.want_slot in states:
+                new, self.want_slot = self.want_slot, None
+            for slot, st in states.items():
+                if slot == new or slot not in self.slot_prev:   # first sight is a baseline
+                    continue
+                if cur[slot] - self.slot_prev[slot]:
+                    new, handoff = slot, True
+                    break
+            if new is None and states:
+                new = min(states)
+        if new != self.active_slot:
+            if self.active_slot is not None:
+                self._release_everything()
+                if self.kb is not None and self.kb.visible:
+                    self.kb.hide()
+            self.active_slot = new
+            # Let the press that picked this controller act; otherwise start from what's held.
+            self.prev = (self.slot_prev.get(new, frozenset()) if handoff else cur.get(new, frozenset())) - {"_STICK"}
+            self.combo_t0 = None
+            self._next_batt = 0.0
+            self._packet_times.clear()
+            self._last_packet = None
+        self.slot_prev = cur
+        self.pad.slot = new if new in states else None
+        return states.get(new)
+
     def _sticks(self, st, prof, now, dt):
         mult = self.speed_mult()
         p, s = prof["pointer"], prof["scroll"]
@@ -1122,9 +1228,11 @@ class Engine(threading.Thread):
         snap = {
             "connected": st is not None,
             "slot": getattr(self.pad, "slot", None),
+            "pads": list(self.pads),
             "battery": self.battery if st is not None else None,
             "enabled": self.enabled,
-            "profile": self.cfg["activeProfile"],
+            "profile": self.profile_name(),
+            "mainProfile": self.cfg["activeProfile"],
             "listening": time.perf_counter() < self.suspended_until,
             "comboProgress": 0.0,
             "precision": False, "turbo": False,
@@ -1239,19 +1347,26 @@ class App:
                         devs = []
                 else:
                     devs = []
-                slots = []
+                slots, used = [], set()
                 for i in range(4):
-                    if self.demo and i:
-                        continue
                     try:
                         c = self.engine.pad.caps(i)
                     except Exception:
                         c = None
                     if c:
                         c["slot"] = i
-                        match = [d for d in devs if d.get("xinput") and d.get("vid") == c.get("vid")
-                                 and d.get("pid") == c.get("pid")] or [d for d in devs if d.get("xinput")]
-                        c["device"] = devs.index(match[0]) if match else None
+                        try:
+                            c["battery"] = self.engine.pad.battery(i)
+                        except Exception:
+                            c["battery"] = None
+                        # Same model twice: give each slot its own device entry.
+                        pool = [k for k, d in enumerate(devs) if d.get("xinput") and k not in used] \
+                            or [k for k, d in enumerate(devs) if d.get("xinput")]
+                        same = [k for k in pool if devs[k].get("vid") == c.get("vid")
+                                and devs[k].get("pid") == c.get("pid")]
+                        k = (same or pool or [None])[0]
+                        c["device"] = k
+                        used.add(k)
                         slots.append(c)
                 self._dev_cache, self._dev_time = {"devices": devs, "slots": slots}, now
             return self._dev_cache
@@ -1400,6 +1515,15 @@ def make_handler(app):
                 right = float(body.get("right", left))
                 secs = min(3.0, max(0.05, float(body.get("seconds", 0.25))))
                 app.engine.pad.rumble(left, secs, right)
+                self._json({"ok": True})
+            elif path == "/api/repo":   # opens only XCon's own page, in the default browser
+                webbrowser.open(REPO_URL)
+                self._json({"ok": True})
+            elif path == "/api/slot":
+                try:
+                    app.engine.want_slot = int(body.get("slot"))
+                except (TypeError, ValueError):
+                    pass
                 self._json({"ok": True})
             elif path == "/api/tester":
                 app.engine.tester_until = time.perf_counter() + 4 if body.get("on") else 0

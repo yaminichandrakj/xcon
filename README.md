@@ -57,6 +57,12 @@ D-pad or left stick to move, **A** type, **B** delete, **X** space, **Y** close,
 It also **opens by itself** when you select a text box with the controller (works in most apps, including Edge, Chrome, Notepad, Office and File Explorer) and **hides itself** when you type or click with your real keyboard or mouse. Both can be turned off in Settings.
 Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: Windows protects it and ignores simulated clicks, which is why XCon has its own.
 
+## Multiple controllers
+- Connect up to 4 XInput controllers. The tester shows a chip for each one (name and connection type); click a chip to view that controller.
+- **Any controller can drive the PC**: press a button on one and it takes over the mouse and keyboard. Or pin one player in Settings.
+- **Per-controller profiles**: in Settings, give each player its own profile (button layout and tuning), or leave it on the main profile.
+- Names come straight from the controller: its product string, or its manufacturer string when the product string is generic.
+
 ## Report rate and connection
 - **Report rate** is measured, not assumed: XCon samples the controller far faster than 1000 times a second and times the gap between its real input reports while a stick moves. Web testers read controllers once per screen refresh, so they top out at 60–144 Hz.
 - **USB interval** is the polling interval the controller itself asked Windows for (for example 1 ms = 1000 Hz).
@@ -64,3 +70,6 @@ Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: W
 
 ## Building the exe
 Install Python 3.10 or newer and run `pip install pyinstaller`, then run `build.cmd`. It writes `XCon.exe` next to it.
+
+---
+Built by Yaminichandra K J.

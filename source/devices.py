@@ -538,12 +538,12 @@ def describe(info):
     good_mfr = u_mfr and not msft and u_mfr.lower() not in GENERIC_NAMES
     good_prod = u_prod and u_prod.lower() not in GENERIC_NAMES
     title = None
-    if good_mfr and good_prod:
-        title = u_prod if u_mfr.lower() in u_prod.lower() else f"{u_mfr} {u_prod}"
-    elif good_mfr:  # many clones put the model name in the manufacturer string
-        title = u_mfr
-    elif good_prod and not (known and u_prod.lower() == known[1].lower()):
+    # Show the name exactly as the controller sends it: its product string, or, when that is
+    # blank or generic, its manufacturer string (many pads put the model name there).
+    if good_prod and not (known and u_prod.lower() == known[1].lower()):
         title = u_prod
+    elif good_mfr:
+        title = u_mfr
     title = title or reported or (known[1] if known else None) \
         or next((n for n in raw_names if n.lower() not in GENERIC_NAMES), None) or "Game controller"
     # Genuine Microsoft pads always send "Microsoft" as their USB manufacturer; a USB pad with
