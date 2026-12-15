@@ -37,7 +37,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "3.0.0"
+VERSION = "4.0.0"
 PORT = 47821
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
 # RES: bundled read-only files (ui/). HERE: where settings live (next to the .exe or script).
