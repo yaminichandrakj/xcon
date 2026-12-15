@@ -1,0 +1,1317 @@
+"""
+XCon Utility - test, remap and drive Windows with an Xbox-style controller. Fully offline.
+
+Zero dependencies: Python 3.9+ standard library only.
+  * Reads XInput controllers (Xbox and anything that presents as one) via ctypes.
+  * Drives the mouse and keyboard through the Win32 SendInput API.
+  * Serves a local control panel on http://127.0.0.1:47821 (opened in an
+    Edge/Chrome app window) for button mapping and tuning.
+
+Usage:
+  pythonw xcon.py            start engine + open the control panel
+  pythonw xcon.py --no-ui    start engine only (e.g. at sign-in)
+  python  xcon.py --demo     simulated controller, sends no real input
+Running it again while it is already running just reopens the control panel.
+"""
+
+import collections
+import copy
+import ctypes
+import json
+import math
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+try:
+    import devices as devices_mod
+except Exception:  # identification is optional
+    devices_mod = None
+
+APP_NAME = "XCon"
+VERSION = "3.0.0"
+PORT = 47821
+FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
+# RES: bundled read-only files (ui/). HERE: where settings live (next to the .exe or script).
+RES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
+UI_FILE = os.path.join(RES, "ui", "index.html")
+ASSET_DIR = os.path.join(RES, "ui", "assets")
+ICON_FILE = os.path.join(ASSET_DIR, "xcon.ico")
+CONFIG_FILE = os.path.join(HERE, "xcon_config.json")
+for _old in ("padkit_config.json", "padpilot_config.json", "padpointer_config.json"):  # earlier names of this app
+    _old = os.path.join(HERE, _old)
+    if not os.path.exists(CONFIG_FILE) and os.path.exists(_old):
+        try:
+            os.replace(_old, CONFIG_FILE)
+        except OSError:
+            pass
+
+# --------------------------------------------------------------------------
+# Defaults
+# --------------------------------------------------------------------------
+
+BUTTON_IDS = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "BACK", "START",
+              "GUIDE", "L3", "R3", "DUP", "DDOWN", "DLEFT", "DRIGHT"]
+
+DEFAULT_PROFILE = {
+    "leftStick": {"mode": "cursor", "deadzone": 0.14, "outer": 0.95,
+                  "invertX": False, "invertY": False},
+    "rightStick": {"mode": "scroll", "deadzone": 0.18, "outer": 0.95,
+                   "invertX": False, "invertY": False},
+    "pointer": {"speed": 1500, "curve": 2.2, "accel": 1.6, "accelRamp": 0.7,
+                "precision": 0.3, "turbo": 2.2},
+    "scroll": {"speed": 14, "curve": 1.6, "smooth": True, "invertY": False,
+               "horizontal": True, "invertX": False},
+    "triggerThreshold": 0.35,
+    "buttons": {
+        "A": {"type": "mouse", "button": "left"},
+        "B": {"type": "mouse", "button": "right"},
+        "X": {"type": "mouse", "button": "middle"},
+        "Y": {"type": "system", "command": "osk"},
+        "LB": {"type": "mouse", "button": "x1"},
+        "RB": {"type": "mouse", "button": "x2"},
+        "LT": {"type": "speed", "mode": "precision"},
+        "RT": {"type": "speed", "mode": "turbo"},
+        "BACK": {"type": "key", "keys": ["WIN", "TAB"], "repeat": False},
+        "START": {"type": "key", "keys": ["WIN"], "repeat": False},
+        "GUIDE": {"type": "none"},
+        "L3": {"type": "key", "keys": ["ESC"], "repeat": False},
+        "R3": {"type": "key", "keys": ["MEDIA_PLAY_PAUSE"], "repeat": False},
+        "DUP": {"type": "key", "keys": ["UP"], "repeat": True},
+        "DDOWN": {"type": "key", "keys": ["DOWN"], "repeat": True},
+        "DLEFT": {"type": "key", "keys": ["LEFT"], "repeat": True},
+        "DRIGHT": {"type": "key", "keys": ["RIGHT"], "repeat": True},
+    },
+}
+
+DEFAULT_CONFIG = {
+    "version": 1,
+    "activeProfile": "Default",
+    "settings": {
+        "startEnabled": True,
+        "toggleCombo": ["BACK", "START"],
+        "toggleHoldMs": 600,
+        "rumble": True,
+        "controllerSlot": "auto",
+        "moveMethod": "absolute",
+        "pollHz": 250,
+        "deviceNames": {},
+        "bodyColor": "carbon",
+        "hotkey": "CTRL+ALT+X",
+    },
+    "profiles": {"Default": DEFAULT_PROFILE},
+}
+
+
+def deep_fill(target, defaults):
+    """Fill keys missing from target with defaults (recursively). Returns target."""
+    for k, v in defaults.items():
+        if k not in target or type(target[k]) is not type(v) and not (
+                isinstance(v, (int, float)) and isinstance(target[k], (int, float))):
+            target[k] = copy.deepcopy(v)
+        elif isinstance(v, dict) and k != "buttons":
+            deep_fill(target[k], v)
+    return target
+
+
+def normalize_config(cfg):
+    if not isinstance(cfg, dict):
+        cfg = {}
+    cfg = deep_fill(cfg, {k: v for k, v in DEFAULT_CONFIG.items() if k != "profiles"})
+    profiles = cfg.get("profiles")
+    if not isinstance(profiles, dict) or not profiles:
+        profiles = {"Default": copy.deepcopy(DEFAULT_PROFILE)}
+    clean = {}
+    for name, prof in profiles.items():
+        if not isinstance(prof, dict):
+            prof = {}
+        prof = deep_fill(prof, DEFAULT_PROFILE)
+        btns = prof.get("buttons") if isinstance(prof.get("buttons"), dict) else {}
+        for bid in BUTTON_IDS:
+            a = btns.get(bid)
+            if not isinstance(a, dict) or "type" not in a:
+                btns[bid] = copy.deepcopy(DEFAULT_PROFILE["buttons"][bid])
+            elif a["type"] == "macro":  # renamed: "sequence" avoids confusion with pads' own macro buttons
+                a["type"] = "sequence"
+        prof["buttons"] = {bid: btns[bid] for bid in BUTTON_IDS}
+        clean[str(name)[:40] or "Profile"] = prof
+    cfg["profiles"] = clean
+    if cfg["activeProfile"] not in clean:
+        cfg["activeProfile"] = next(iter(clean))
+    return cfg
+
+
+def load_config():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            return normalize_config(json.load(f))
+    except (OSError, ValueError):
+        return normalize_config(copy.deepcopy(DEFAULT_CONFIG))
+
+
+def save_config(cfg):
+    tmp = CONFIG_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CONFIG_FILE)
+
+
+# --------------------------------------------------------------------------
+# Win32: XInput
+# --------------------------------------------------------------------------
+
+class XINPUT_GAMEPAD(ctypes.Structure):
+    _fields_ = [("wButtons", wintypes.WORD), ("bLeftTrigger", ctypes.c_ubyte),
+                ("bRightTrigger", ctypes.c_ubyte), ("sThumbLX", ctypes.c_short),
+                ("sThumbLY", ctypes.c_short), ("sThumbRX", ctypes.c_short),
+                ("sThumbRY", ctypes.c_short)]
+
+
+class XINPUT_STATE(ctypes.Structure):
+    _fields_ = [("dwPacketNumber", wintypes.DWORD), ("Gamepad", XINPUT_GAMEPAD)]
+
+
+class XINPUT_VIBRATION(ctypes.Structure):
+    _fields_ = [("wLeftMotorSpeed", wintypes.WORD), ("wRightMotorSpeed", wintypes.WORD)]
+
+
+class XINPUT_BATTERY_INFORMATION(ctypes.Structure):
+    _fields_ = [("BatteryType", ctypes.c_ubyte), ("BatteryLevel", ctypes.c_ubyte)]
+
+
+XI_BITS = {
+    "DUP": 0x0001, "DDOWN": 0x0002, "DLEFT": 0x0004, "DRIGHT": 0x0008,
+    "START": 0x0010, "BACK": 0x0020, "L3": 0x0040, "R3": 0x0080,
+    "LB": 0x0100, "RB": 0x0200, "GUIDE": 0x0400,
+    "A": 0x1000, "B": 0x2000, "X": 0x4000, "Y": 0x8000,
+}
+BATTERY_TYPES = {0: "disconnected", 1: "wired", 2: "alkaline", 3: "nimh", 0xFF: "unknown"}
+
+
+class PadState:
+    __slots__ = ("buttons", "lt", "rt", "lx", "ly", "rx", "ry", "raw", "packet")
+
+    def __init__(self, buttons=frozenset(), lt=0.0, rt=0.0, lx=0.0, ly=0.0, rx=0.0, ry=0.0,
+                 raw=None, packet=0):
+        self.buttons, self.lt, self.rt = buttons, lt, rt
+        self.lx, self.ly, self.rx, self.ry = lx, ly, rx, ry
+        self.raw, self.packet = raw, packet
+
+
+class XINPUT_CAPABILITIES(ctypes.Structure):
+    _fields_ = [("Type", ctypes.c_ubyte), ("SubType", ctypes.c_ubyte), ("Flags", wintypes.WORD),
+                ("Gamepad", XINPUT_GAMEPAD), ("Vibration", XINPUT_VIBRATION)]
+
+
+class XINPUT_CAPABILITIES_EX(ctypes.Structure):
+    _fields_ = [("Capabilities", XINPUT_CAPABILITIES), ("VendorId", wintypes.WORD),
+                ("ProductId", wintypes.WORD), ("ProductVersion", wintypes.WORD),
+                ("unk1", wintypes.WORD), ("unk2", wintypes.DWORD)]
+
+
+SUBTYPES = {1: "Gamepad", 2: "Wheel", 3: "Arcade stick", 4: "Flight stick", 5: "Dance pad",
+            6: "Guitar", 7: "Guitar", 8: "Drum kit", 11: "Bass guitar", 19: "Arcade pad"}
+
+
+def _axis(v):
+    return max(-1.0, v / 32767.0)
+
+
+class XInputPad:
+    """Reads the first connected (or a chosen) XInput controller."""
+
+    def __init__(self):
+        self.dll = None
+        for name in ("xinput1_4", "xinput1_3", "xinput9_1_0"):
+            try:
+                self.dll = ctypes.WinDLL(name)
+                break
+            except OSError:
+                continue
+        if self.dll is None:
+            raise RuntimeError("XInput is not available on this system")
+        self._get = self.dll.XInputGetState
+        try:  # undocumented XInputGetStateEx (ordinal 100) also reports the Guide button
+            self._get = self.dll[100]
+        except (AttributeError, OSError):
+            pass
+        self._get.argtypes = [wintypes.DWORD, ctypes.POINTER(XINPUT_STATE)]
+        self._get.restype = wintypes.DWORD
+        self._set = self.dll.XInputSetState
+        self._set.argtypes = [wintypes.DWORD, ctypes.POINTER(XINPUT_VIBRATION)]
+        self._set.restype = wintypes.DWORD
+        self._batt = getattr(self.dll, "XInputGetBatteryInformation", None)
+        if self._batt is not None:
+            self._batt.argtypes = [wintypes.DWORD, ctypes.c_ubyte,
+                                   ctypes.POINTER(XINPUT_BATTERY_INFORMATION)]
+            self._batt.restype = wintypes.DWORD
+        self._capsex = None
+        try:
+            self._capsex = self.dll[108]  # XInputGetCapabilitiesEx (xinput1_4): vendor/product IDs
+            self._capsex.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                     ctypes.POINTER(XINPUT_CAPABILITIES_EX)]
+            self._capsex.restype = wintypes.DWORD
+        except (AttributeError, OSError):
+            pass
+        self._caps = self.dll.XInputGetCapabilities
+        self._caps.argtypes = [wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(XINPUT_CAPABILITIES)]
+        self._caps.restype = wintypes.DWORD
+        self.slot = None
+        self._next_scan = 0.0
+        self._st = XINPUT_STATE()
+
+    def _poll(self, i):
+        if self._get(i, ctypes.byref(self._st)) != 0:
+            return None
+        g = self._st.Gamepad
+        btn = frozenset(n for n, bit in XI_BITS.items() if g.wButtons & bit)
+        return PadState(btn, g.bLeftTrigger / 255.0, g.bRightTrigger / 255.0,
+                        _axis(g.sThumbLX), _axis(g.sThumbLY),
+                        _axis(g.sThumbRX), _axis(g.sThumbRY),
+                        (g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY,
+                         g.bLeftTrigger, g.bRightTrigger, g.wButtons),
+                        self._st.dwPacketNumber)
+
+    def read(self, pref="auto"):
+        if pref != "auto":
+            try:
+                want = int(pref)
+            except (TypeError, ValueError):
+                want = 0
+            st = self._poll(want)
+            self.slot = want if st else None
+            return st
+        if self.slot is not None:
+            st = self._poll(self.slot)
+            if st:
+                return st
+            self.slot = None
+        now = time.perf_counter()
+        if now >= self._next_scan:  # probing empty slots is slow, so throttle it
+            self._next_scan = now + 1.0
+            for i in range(4):
+                st = self._poll(i)
+                if st:
+                    self.slot = i
+                    return st
+        return None
+
+    def rumble(self, strength, seconds, right=None):
+        if self.slot is None:
+            return
+        slot = self.slot
+        lv = int(65535 * max(0.0, min(1.0, strength)))
+        rv = lv if right is None else int(65535 * max(0.0, min(1.0, right)))
+
+        def run():
+            self._set(slot, ctypes.byref(XINPUT_VIBRATION(lv, rv)))
+            time.sleep(seconds)
+            self._set(slot, ctypes.byref(XINPUT_VIBRATION(0, 0)))
+        threading.Thread(target=run, daemon=True).start()
+
+    def caps(self, slot):
+        out = {}
+        if self._capsex is not None:
+            c = XINPUT_CAPABILITIES_EX()
+            if self._capsex(1, slot, 0, ctypes.byref(c)) == 0:
+                out.update(vid=f"{c.VendorId:04X}", pid=f"{c.ProductId:04X}",
+                           version=f"{c.ProductVersion:04X}")
+                base = c.Capabilities
+            else:
+                base = None
+        else:
+            base = None
+        if base is None:
+            c2 = XINPUT_CAPABILITIES()
+            if self._caps(slot, 0, ctypes.byref(c2)) != 0:
+                return None
+            base = c2
+        f = base.Flags
+        out.update(subtype=SUBTYPES.get(base.SubType, f"Type {base.SubType}"),
+                   wireless=bool(f & 0x0008), ffb=bool(f & 0x0004), voice=bool(f & 0x0001),
+                   rumble=bool(base.Vibration.wLeftMotorSpeed or base.Vibration.wRightMotorSpeed))
+        return out
+
+    def battery(self):
+        if self.slot is None or self._batt is None:
+            return None
+        info = XINPUT_BATTERY_INFORMATION()
+        if self._batt(self.slot, 0, ctypes.byref(info)) != 0:
+            return None
+        return {"type": BATTERY_TYPES.get(info.BatteryType, "unknown"),
+                "level": int(info.BatteryLevel)}
+
+
+class DemoPad:
+    """Simulated controller for previewing the UI without hardware."""
+    slot = 0
+    SEQ = ["A", "B", "X", "Y", "LB", "RB", "DUP", "DRIGHT", "DDOWN", "DLEFT",
+           "BACK", "START", "L3", "R3"]
+
+    def __init__(self):
+        self.t0 = time.perf_counter()
+
+    def read(self, pref="auto"):
+        t = time.perf_counter() - self.t0
+        btn = {self.SEQ[int(t / 0.7) % len(self.SEQ)]} if (t % 0.7) < 0.35 else set()
+        lt, rt = max(0.0, math.sin(t * 0.9)), max(0.0, math.sin(t * 0.9 + 3.1))
+        lx, ly = 0.95 * math.cos(t * 1.3), 0.95 * math.sin(t * 1.3)
+        rx, ry = 0.6 * math.sin(t * 0.5), 0.7 * math.cos(t * 0.37)
+        raw = tuple(int(v * 32767) for v in (lx, ly, rx, ry)) + (int(lt * 255), int(rt * 255),
+                                                                  sum(XI_BITS[b] for b in btn))
+        return PadState(frozenset(btn), lt, rt, lx, ly, rx, ry, raw, int(t * 250))
+
+    def rumble(self, strength, seconds, right=None):
+        pass
+
+    def caps(self, slot):
+        return {"vid": "045E", "pid": "028E", "version": "0114", "subtype": "Gamepad",
+                "wireless": False, "ffb": False, "voice": False, "rumble": True}
+
+    def battery(self):
+        return {"type": "wired", "level": 3}
+
+
+# --------------------------------------------------------------------------
+# Win32: SendInput
+# --------------------------------------------------------------------------
+
+ULONG_PTR = ctypes.c_size_t
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+
+INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
+MOUSE_FLAGS = {
+    "left": (0x0002, 0x0004, 0), "right": (0x0008, 0x0010, 0),
+    "middle": (0x0020, 0x0040, 0), "x1": (0x0080, 0x0100, 1), "x2": (0x0080, 0x0100, 2),
+}
+MOUSEEVENTF_MOVE, MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL = 0x0001, 0x0800, 0x1000
+KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x0001, 0x0002, 0x0004
+
+VK = {
+    "CTRL": 0xA2, "SHIFT": 0xA0, "ALT": 0xA4, "WIN": 0x5B, "APPS": 0x5D,
+    "UP": 0x26, "DOWN": 0x28, "LEFT": 0x25, "RIGHT": 0x27,
+    "HOME": 0x24, "END": 0x23, "PAGEUP": 0x21, "PAGEDOWN": 0x22,
+    "INSERT": 0x2D, "DELETE": 0x2E, "ENTER": 0x0D, "ESC": 0x1B, "SPACE": 0x20,
+    "TAB": 0x09, "BACKSPACE": 0x08, "CAPSLOCK": 0x14, "PRINTSCREEN": 0x2C,
+    "MINUS": 0xBD, "EQUALS": 0xBB, "LBRACKET": 0xDB, "RBRACKET": 0xDD,
+    "BACKSLASH": 0xDC, "SEMICOLON": 0xBA, "QUOTE": 0xDE, "COMMA": 0xBC,
+    "PERIOD": 0xBE, "SLASH": 0xBF, "BACKTICK": 0xC0,
+    "MEDIA_PLAY_PAUSE": 0xB3, "MEDIA_NEXT": 0xB0, "MEDIA_PREV": 0xB1, "MEDIA_STOP": 0xB2,
+    "VOLUME_UP": 0xAF, "VOLUME_DOWN": 0xAE, "VOLUME_MUTE": 0xAD,
+    "BROWSER_BACK": 0xA6, "BROWSER_FORWARD": 0xA7, "BROWSER_REFRESH": 0xA8,
+}
+VK.update({chr(c): c for c in range(ord("A"), ord("Z") + 1)})
+VK.update({str(d): 0x30 + d for d in range(10)})
+VK.update({f"F{n}": 0x6F + n for n in range(1, 25)})
+EXTENDED_VKS = {0x26, 0x28, 0x25, 0x27, 0x24, 0x23, 0x21, 0x22, 0x2D, 0x2E, 0x5B, 0x5D,
+                0xA6, 0xA7, 0xA8, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3}
+MODIFIER_NAMES = ("CTRL", "SHIFT", "ALT", "WIN")
+
+
+class WinOutput:
+    def __init__(self):
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        self._send = u.SendInput
+        self._send.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        self._send.restype = wintypes.UINT
+        self._getpos, self._setpos = u.GetCursorPos, u.SetCursorPos
+        self._getpos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        self._setpos.argtypes = [ctypes.c_int, ctypes.c_int]
+        self._mapvk = u.MapVirtualKeyW
+        self._mapvk.argtypes = [wintypes.UINT, wintypes.UINT]
+        self._mapvk.restype = wintypes.UINT
+
+    def _mouse(self, flags, data=0, dx=0, dy=0):
+        inp = INPUT(type=INPUT_MOUSE)
+        inp.u.mi = MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)
+        self._send(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+    def move(self, dx, dy, absolute):
+        if absolute:
+            p = wintypes.POINT()
+            if self._getpos(ctypes.byref(p)):
+                self._setpos(p.x + dx, p.y + dy)
+                return
+        self._mouse(MOUSEEVENTF_MOVE, 0, dx, dy)
+
+    def button(self, name, down):
+        f = MOUSE_FLAGS.get(name)
+        if f:
+            self._mouse(f[0] if down else f[1], f[2])
+
+    def wheel(self, delta, horizontal=False):
+        if delta:
+            self._mouse(MOUSEEVENTF_HWHEEL if horizontal else MOUSEEVENTF_WHEEL, int(delta))
+
+    def key(self, vk, down):
+        flags = 0 if down else KEYEVENTF_KEYUP
+        if vk in EXTENDED_VKS:
+            flags |= KEYEVENTF_EXTENDEDKEY
+        inp = INPUT(type=INPUT_KEYBOARD)
+        inp.u.ki = KEYBDINPUT(vk, self._mapvk(vk, 0) & 0xFFFF, flags, 0, 0)
+        self._send(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+    def text(self, s):
+        """Type text as Unicode characters, independent of keyboard layout."""
+        data = s.encode("utf-16-le")
+        for i in range(0, len(data), 2):
+            unit = int.from_bytes(data[i:i + 2], "little")
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                inp = INPUT(type=INPUT_KEYBOARD)
+                inp.u.ki = KEYBDINPUT(0, unit, flags, 0, 0)
+                self._send(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+class NullOutput:
+    def text(self, *a): pass
+    def move(self, *a): pass
+    def button(self, *a): pass
+    def wheel(self, *a, **k): pass
+    def key(self, *a): pass
+
+
+def toggle_onscreen_keyboard():
+    user32 = ctypes.windll.user32
+    hwnd = user32.FindWindowW("OSKMainClass", None)
+    if hwnd:
+        user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        return
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    # 32-bit Python is redirected away from System32; Sysnative reaches the real one.
+    for sub in ("Sysnative", "System32"):
+        path = os.path.join(windir, sub, "osk.exe")
+        if os.path.exists(path):
+            try:
+                os.startfile(path)
+            except OSError:
+                pass
+            return
+
+
+# --------------------------------------------------------------------------
+# Engine
+# --------------------------------------------------------------------------
+
+def stick_vector(x, y, sc):
+    """Apply invert + radial deadzone. Returns (unit_x, unit_y, magnitude 0..1)."""
+    if sc.get("invertX"):
+        x = -x
+    if sc.get("invertY"):
+        y = -y
+    mag = math.hypot(x, y)
+    dz = float(sc.get("deadzone", 0.15))
+    outer = max(dz + 0.05, float(sc.get("outer", 0.95)))
+    if mag <= dz or mag == 0:
+        return 0.0, 0.0, 0.0
+    m = min(1.0, (mag - dz) / (outer - dz))
+    return x / mag, y / mag, m
+
+
+class HeldKeys:
+    """Keyboard keys held down by the engine, with optional typematic repeat."""
+    DELAY, RATE = 0.38, 0.035
+
+    def __init__(self, out):
+        self.out = out
+        self.held = {}  # owner -> (vks, repeat_vk or None, next_time)
+
+    def press(self, owner, names, repeat, now):
+        vks = [VK[n] for n in names if n in VK]
+        if not vks:
+            return
+        mods = [v for n, v in zip(names, vks) if n in MODIFIER_NAMES]
+        main = [v for n, v in zip(names, vks) if n not in MODIFIER_NAMES]
+        ordered = mods + main
+        for v in ordered:
+            self.out.key(v, True)
+        rv = main[-1] if (repeat and main) else None
+        self.held[owner] = (ordered, rv, now + self.DELAY)
+
+    def release(self, owner):
+        entry = self.held.pop(owner, None)
+        if entry:
+            for v in reversed(entry[0]):
+                self.out.key(v, False)
+
+    def tick(self, now):
+        for owner, (vks, rv, nxt) in list(self.held.items()):
+            if rv is not None and now >= nxt:
+                self.out.key(rv, True)
+                self.held[owner] = (vks, rv, now + self.RATE)
+
+    def release_all(self):
+        for owner in list(self.held):
+            self.release(owner)
+
+
+class Engine(threading.Thread):
+    def __init__(self, pad, out, cfg):
+        super().__init__(daemon=True)
+        self.pad, self.out = pad, out
+        self.lock = threading.Lock()
+        self.cfg = cfg
+        self.enabled = bool(cfg["settings"]["startEnabled"])
+        self.suspended_until = 0.0  # UI "identify a button" mode
+        self.running = True
+        self.keys = HeldKeys(out)
+        self.active = {}           # button id -> action (currently held)
+        self.scroll_hold = {}      # button id -> [dir, next_time]
+        self.macros = {}           # button id -> stop Event of a running macro
+        self.prev = frozenset()
+        self.deferred, self.deferred_cancel = set(), set()
+        self.combo_t0, self.combo_fired = None, False
+        self.acc = [0.0, 0.0]      # sub-pixel cursor remainder
+        self.sacc = [0.0, 0.0]     # scroll remainder (notches)
+        self.accel_t = 0.0
+        self.stick_dirs = {"leftStick": frozenset(), "rightStick": frozenset()}
+        self.connected = False
+        self.battery = None
+        self._next_batt = 0.0
+        self.snapshot = {}
+        self.on_profile_change = None
+        self.tester_until = 0.0     # UI tester page open: poll fast for accurate readings
+        self._last_packet = None
+        self._packet_times = collections.deque()
+
+    # -- config -------------------------------------------------------------
+    def set_config(self, cfg):
+        with self.lock:
+            if cfg["activeProfile"] != self.cfg["activeProfile"]:
+                self._release_everything()
+            self.cfg = cfg
+
+    def profile(self):
+        return self.cfg["profiles"][self.cfg["activeProfile"]]
+
+    def set_enabled(self, on, feedback=True):
+        on = bool(on)
+        if on == self.enabled:
+            return
+        self.enabled = on
+        if not on:
+            self._release_everything()
+        if feedback and self.cfg["settings"].get("rumble", True):
+            if on:
+                self.pad.rumble(0.45, 0.09)
+                threading.Timer(0.16, lambda: self.pad.rumble(0.45, 0.09)).start()
+            else:
+                self.pad.rumble(0.3, 0.22)
+
+    def _release_everything(self):
+        for bid in list(self.active):
+            self._release(bid)
+        self.keys.release_all()
+        self.scroll_hold.clear()
+        for ev in self.macros.values():
+            ev.set()
+        self.macros.clear()
+        self.stick_dirs = {"leftStick": frozenset(), "rightStick": frozenset()}
+        self.deferred.clear()
+
+    # -- actions ------------------------------------------------------------
+    def _press(self, bid, action, now):
+        t = action.get("type")
+        if t == "none":
+            return
+        self.active[bid] = action
+        if t == "mouse":
+            self.out.button(action.get("button", "left"), True)
+        elif t == "double_click":
+            b = action.get("button", "left")
+            for d in (True, False, True, False):
+                self.out.button(b, d)
+        elif t == "key":
+            self.keys.press(("btn", bid), list(action.get("keys", [])),
+                            bool(action.get("repeat")), now)
+        elif t == "scroll":
+            self._scroll_notch(action.get("dir", "down"))
+            self.scroll_hold[bid] = [action.get("dir", "down"), now + 0.35]
+        elif t in ("sequence", "macro"):
+            self._start_macro(bid, action)
+        elif t == "system":
+            cmd = action.get("command")
+            if cmd == "toggle":
+                self.set_enabled(not self.enabled)
+            elif cmd == "osk":
+                threading.Thread(target=toggle_onscreen_keyboard, daemon=True).start()
+            elif cmd == "profile_next":
+                self._cycle_profile()
+
+    def _release(self, bid):
+        action = self.active.pop(bid, None)
+        if not action:
+            return
+        t = action.get("type")
+        if t == "mouse":
+            self.out.button(action.get("button", "left"), False)
+        elif t == "key":
+            self.keys.release(("btn", bid))
+        elif t == "scroll":
+            self.scroll_hold.pop(bid, None)
+        elif t in ("sequence", "macro") and action.get("mode") == "repeat":
+            ev = self.macros.pop(bid, None)
+            if ev:
+                ev.set()
+
+    # -- macros -------------------------------------------------------------
+    MACRO_STEP_LIMIT = 64
+
+    def _start_macro(self, bid, action):
+        old = self.macros.pop(bid, None)
+        if old:  # pressing again while a macro runs restarts it
+            old.set()
+        steps = [st for st in action.get("steps", []) if isinstance(st, dict)][:self.MACRO_STEP_LIMIT]
+        if not steps:
+            return
+        stop = threading.Event()
+        self.macros[bid] = stop
+        repeat = action.get("mode") == "repeat"
+        threading.Thread(target=self._run_macro, args=(bid, steps, stop, repeat), daemon=True).start()
+
+    def _run_macro(self, bid, steps, stop, repeat):
+        out = self.out
+        try:
+            while not stop.is_set() and self.running:
+                for st in steps:
+                    if stop.is_set() or not self.running:
+                        return
+                    kind = st.get("t")
+                    if kind == "key":
+                        names = [n for n in st.get("keys", []) if n in VK]
+                        mods = [VK[n] for n in names if n in MODIFIER_NAMES]
+                        main = [VK[n] for n in names if n not in MODIFIER_NAMES]
+                        for v in mods + main:
+                            out.key(v, True)
+                        time.sleep(0.012)
+                        for v in reversed(mods + main):
+                            out.key(v, False)
+                    elif kind == "text":
+                        out.text(str(st.get("text", ""))[:500])
+                    elif kind == "click":
+                        b = st.get("button", "left")
+                        for _ in range(2 if st.get("double") else 1):
+                            out.button(b, True)
+                            out.button(b, False)
+                    elif kind == "scroll":
+                        for _ in range(max(1, min(20, int(st.get("notches", 1))))):
+                            self._scroll_notch(st.get("dir", "down"))
+                    elif kind == "wait":
+                        stop.wait(max(0, min(10000, float(st.get("ms", 100)))) / 1000)
+                        continue
+                    time.sleep(0.015)  # let the target app keep up between steps
+                if not repeat:
+                    break
+                stop.wait(0.03)
+        except Exception as e:
+            print("macro error:", e, file=sys.stderr)
+        finally:
+            with self.lock:
+                if self.macros.get(bid) is stop:
+                    del self.macros[bid]
+
+    def _tap(self, bid, action, now):
+        self._press(bid, action, now)
+        self._release(bid)
+
+    def _scroll_notch(self, direction, amount=120):
+        s = self.profile()["scroll"]
+        if direction in ("up", "down"):
+            d = amount if direction == "up" else -amount
+            self.out.wheel(-d if s.get("invertY") else d)
+        else:
+            d = amount if direction == "right" else -amount
+            self.out.wheel(-d if s.get("invertX") else d, True)
+
+    def _cycle_profile(self):
+        names = list(self.cfg["profiles"])
+        if len(names) < 2:
+            return
+        i = names.index(self.cfg["activeProfile"])
+        new = copy.deepcopy(self.cfg)
+        new["activeProfile"] = names[(i + 1) % len(names)]
+        self._release_everything()
+        self.cfg = new
+        self.pad.rumble(0.35, 0.08)
+        if self.on_profile_change:
+            self.on_profile_change(new)
+
+    def speed_mult(self):
+        p = self.profile()["pointer"]
+        m = 1.0
+        for a in self.active.values():
+            if a.get("type") == "speed":
+                m *= float(p["precision"]) if a.get("mode") == "precision" else float(p["turbo"])
+        return m
+
+    # -- main loop ----------------------------------------------------------
+    def run(self):
+        last = time.perf_counter()
+        while self.running:
+            now = time.perf_counter()
+            dt = min(0.05, now - last)
+            last = now
+            with self.lock:
+                hz = int(self.cfg["settings"].get("pollHz", 250))
+                if now < self.tester_until:
+                    hz = 1000
+                try:
+                    self._frame(now, dt)
+                except Exception as e:  # keep the engine alive no matter what
+                    print("engine error:", e, file=sys.stderr)
+            spent = time.perf_counter() - now
+            time.sleep(max(0.001, 1.0 / max(30, min(1000, hz)) - spent))
+
+    def _frame(self, now, dt):
+        settings = self.cfg["settings"]
+        st = self.pad.read(settings.get("controllerSlot", "auto"))
+        if st is None:
+            if self.connected:
+                self._release_everything()
+            self.connected = False
+            self.prev = frozenset()
+            self._publish(None)
+            return
+        if not self.connected:
+            self._next_batt = 0.0
+            self._packet_times.clear()
+            self._last_packet = None
+        self.connected = True
+        if st.packet != self._last_packet:
+            if self._last_packet is not None:
+                self._packet_times.append(now)
+            self._last_packet = st.packet
+        while self._packet_times and now - self._packet_times[0] > 1.0:
+            self._packet_times.popleft()
+        if now >= self._next_batt:
+            self._next_batt = now + 5.0
+            self.battery = self.pad.battery()
+
+        prof = self.profile()
+        thr = float(prof.get("triggerThreshold", 0.35))
+        buttons = set(st.buttons)
+        if st.lt >= thr:
+            buttons.add("LT")
+        if st.rt >= thr:
+            buttons.add("RT")
+        buttons = frozenset(buttons)
+        pressed, released = buttons - self.prev, self.prev - buttons
+        self.prev = buttons
+
+        if now < self.suspended_until:  # UI is listening for a button: no output
+            self._publish(st, buttons)
+            return
+
+        # Toggle combo (held). Its buttons fire as taps on release instead.
+        combo = frozenset(b for b in settings.get("toggleCombo", []) if b in BUTTON_IDS)
+        use_combo = len(combo) >= 2
+        if use_combo and combo <= buttons:
+            if self.combo_t0 is None:
+                self.combo_t0, self.combo_fired = now, False
+                self.deferred_cancel |= combo
+                for b in combo:
+                    self._release(b)
+            elif not self.combo_fired and (now - self.combo_t0) * 1000 >= settings.get("toggleHoldMs", 600):
+                self.combo_fired = True
+                self.set_enabled(not self.enabled)
+        else:
+            self.combo_t0 = None
+        actions = prof["buttons"]
+        for b in released:
+            if b in self.deferred:
+                self.deferred.discard(b)
+                if b not in self.deferred_cancel and self.enabled:
+                    self._tap(b, actions.get(b, {"type": "none"}), now)
+            self.deferred_cancel.discard(b)
+            self._release(b)
+        for b in pressed:
+            a = actions.get(b, {"type": "none"})
+            is_toggle = a.get("type") == "system" and a.get("command") == "toggle"
+            if not self.enabled and not is_toggle:
+                continue
+            if use_combo and b in combo:
+                if b not in self.deferred_cancel:
+                    self.deferred.add(b)
+                continue
+            self._press(b, a, now)
+
+        if self.enabled:
+            self._sticks(st, prof, now, dt)
+            self.keys.tick(now)
+            for bid, hold in list(self.scroll_hold.items()):
+                if now >= hold[1]:
+                    self._scroll_notch(hold[0])
+                    rate = max(2.0, float(prof["scroll"]["speed"]))
+                    hold[1] = now + 1.0 / rate
+        self._publish(st, buttons)
+
+    def _sticks(self, st, prof, now, dt):
+        mult = self.speed_mult()
+        p, s = prof["pointer"], prof["scroll"]
+        vx = vy = 0.0
+        svx = svy = 0.0
+        full = False
+        for key, (x, y) in (("leftStick", (st.lx, st.ly)), ("rightStick", (st.rx, st.ry))):
+            sc = prof[key]
+            mode = sc.get("mode", "none")
+            ux, uy, m = stick_vector(x, y, sc)
+            if mode == "cursor" and m > 0:
+                sp = float(p["speed"]) * (m ** float(p["curve"]))
+                vx += ux * sp
+                vy -= uy * sp
+                full = full or m >= 0.92
+            elif mode == "scroll" and m > 0:
+                sp = float(s["speed"]) * (m ** float(s["curve"]))
+                ax, ay = abs(ux), abs(uy)
+                if ay >= ax * 0.4:
+                    svy += uy * sp
+                if ax >= ay * 0.4 and s.get("horizontal", True):
+                    svx += ux * sp
+            dirs = frozenset()
+            if mode in ("arrows", "wasd") and m > 0.25:
+                names = {"arrows": ("UP", "DOWN", "LEFT", "RIGHT"),
+                         "wasd": ("W", "S", "A", "D")}[mode]
+                d = set()
+                if uy > 0.38: d.add(names[0])
+                if uy < -0.38: d.add(names[1])
+                if ux < -0.38: d.add(names[2])
+                if ux > 0.38: d.add(names[3])
+                dirs = frozenset(d)
+            old = self.stick_dirs[key]
+            for k in old - dirs:
+                self.keys.release((key, k))
+            for k in dirs - old:
+                self.keys.press((key, k), [k], True, now)
+            self.stick_dirs[key] = dirs
+
+        # pointer with hold-at-edge acceleration
+        self.accel_t = self.accel_t + dt if full else 0.0
+        ramp = max(0.05, float(p.get("accelRamp", 0.7)))
+        boost = 1.0 + (float(p.get("accel", 1.0)) - 1.0) * min(1.0, self.accel_t / ramp)
+        if vx or vy:
+            self.acc[0] += vx * dt * mult * boost
+            self.acc[1] += vy * dt * mult * boost
+            ix, iy = int(self.acc[0]), int(self.acc[1])
+            if ix or iy:
+                self.acc[0] -= ix
+                self.acc[1] -= iy
+                self.out.move(ix, iy, self.cfg["settings"].get("moveMethod") == "absolute")
+        else:
+            self.acc = [0.0, 0.0]
+
+        # scrolling (in notches; 120 units each)
+        smult = min(mult, 1.0) if mult < 1 else 1.0 + (mult - 1.0) * 0.5
+        for axis, v, inv in ((1, svy, s.get("invertY")), (0, svx, s.get("invertX"))):
+            if not v:
+                self.sacc[axis] = 0.0
+                continue
+            self.sacc[axis] += (-v if inv else v) * dt * smult
+            step = 1 / 8 if s.get("smooth", True) else 1.0
+            if abs(self.sacc[axis]) >= step:
+                n = int(self.sacc[axis] / step) * step
+                self.sacc[axis] -= n
+                self.out.wheel(int(round(n * 120)), axis == 0)
+
+    def _publish(self, st, buttons=frozenset()):
+        snap = {
+            "connected": st is not None,
+            "slot": getattr(self.pad, "slot", None),
+            "battery": self.battery if st is not None else None,
+            "enabled": self.enabled,
+            "profile": self.cfg["activeProfile"],
+            "listening": time.perf_counter() < self.suspended_until,
+            "comboProgress": 0.0,
+            "precision": False, "turbo": False,
+        }
+        if self.combo_t0 is not None and not self.combo_fired:
+            hold = max(1, self.cfg["settings"].get("toggleHoldMs", 600))
+            snap["comboProgress"] = min(1.0, (time.perf_counter() - self.combo_t0) * 1000 / hold)
+        for a in self.active.values():
+            if a.get("type") == "speed":
+                snap[a.get("mode", "precision")] = True
+        if st is not None:
+            snap.update(raw=st.raw, packet=st.packet, rate=len(self._packet_times),
+                        pollHz=1000 if time.perf_counter() < self.tester_until
+                        else int(self.cfg["settings"].get("pollHz", 250)))
+            snap.update(buttons=sorted(buttons), lt=round(st.lt, 3), rt=round(st.rt, 3),
+                        lx=round(st.lx, 3), ly=round(st.ly, 3),
+                        rx=round(st.rx, 3), ry=round(st.ry, 3))
+        self.snapshot = snap
+
+
+# --------------------------------------------------------------------------
+# Startup shortcut
+# --------------------------------------------------------------------------
+
+def startup_path():
+    return os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup",
+                        f"{APP_NAME}.cmd")
+
+
+def set_startup(on):
+    path = startup_path()
+    if on:
+        if FROZEN:
+            cmd = f'@start "" "{sys.executable}" --no-ui\r\n'
+        else:
+            exe = sys.executable
+            w = os.path.join(os.path.dirname(exe), "pythonw.exe")
+            if os.path.exists(w):
+                exe = w
+            cmd = f'@start "" "{exe}" "{os.path.abspath(__file__)}" --no-ui\r\n'
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(cmd)
+    elif os.path.exists(path):
+        os.remove(path)
+    return os.path.exists(path)
+
+
+# --------------------------------------------------------------------------
+# Local web server for the control panel
+# --------------------------------------------------------------------------
+
+class App:
+    def __init__(self, engine, cfg, demo):
+        self.engine, self.cfg, self.demo = engine, cfg, demo
+        self._dev_cache, self._dev_time = None, 0.0
+        self._dev_lock = threading.Lock()
+        self.token = secrets.token_urlsafe(24)
+        self.cfg_lock = threading.Lock()
+        self.server = None
+        self.tray = None
+        engine.on_profile_change = self._profile_changed_by_pad
+
+    def devices(self):
+        """Controllers Windows knows about + which one each XInput slot is."""
+        with self._dev_lock:
+            now = time.perf_counter()
+            if self._dev_cache is None or now - self._dev_time > 2.5:
+                if self.demo:
+                    devs = [{"title": "Demo Controller", "maker": "XCon", "vid": "045E",
+                             "pid": "028E", "vendorName": "Microsoft", "match": "Xbox 360 Controller",
+                             "family": "xbox360", "emulates": True, "xinput": True, "bus": "usb",
+                             "driver": "xusb22", "names": ["Controller"], "instance": "DEMO",
+                             "usb": {"usbVersion": "2.0", "bcdDevice": "1.10",
+                                     "manufacturer": "Demo Controller", "product": "Controller"}}]
+                elif devices_mod is not None:
+                    try:
+                        devs = devices_mod.enumerate_controllers()
+                    except Exception as e:  # identification is best-effort
+                        print("device scan failed:", e, file=sys.stderr)
+                        devs = []
+                else:
+                    devs = []
+                slots = []
+                for i in range(4):
+                    if self.demo and i:
+                        continue
+                    try:
+                        c = self.engine.pad.caps(i)
+                    except Exception:
+                        c = None
+                    if c:
+                        c["slot"] = i
+                        match = [d for d in devs if d.get("xinput") and d.get("vid") == c.get("vid")
+                                 and d.get("pid") == c.get("pid")] or [d for d in devs if d.get("xinput")]
+                        c["device"] = devs.index(match[0]) if match else None
+                        slots.append(c)
+                self._dev_cache, self._dev_time = {"devices": devs, "slots": slots}, now
+            return self._dev_cache
+
+    def _profile_changed_by_pad(self, new_cfg):
+        with self.cfg_lock:
+            self.cfg = new_cfg
+            save_config(new_cfg)
+
+    def update_config(self, new):
+        cfg = normalize_config(new)
+        with self.cfg_lock:
+            old_hotkey = self.cfg["settings"].get("hotkey")
+            self.cfg = cfg
+            save_config(cfg)
+        self.engine.set_config(cfg)
+        if self.tray and cfg["settings"].get("hotkey") != old_hotkey:
+            self.tray.rehotkey()
+        return cfg
+
+    def hotkey_status(self):
+        return None if not self.tray else self.tray.hotkey_ok
+
+
+def make_handler(app):
+    allowed_hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = APP_NAME
+
+        def log_message(self, *a):
+            pass
+
+        def _json(self, obj, code=200):
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _host_ok(self):
+            if self.headers.get("Host", "") not in allowed_hosts:
+                self.send_error(403)
+                return False
+            return True
+
+        def _auth(self, query=None):
+            tok = self.headers.get("X-Token") or (query or {}).get("t", [""])[0]
+            if not secrets.compare_digest(tok or "", app.token):
+                self.send_error(403)
+                return False
+            return True
+
+        def do_GET(self):
+            if not self._host_ok():
+                return
+            url = urlparse(self.path)
+            q = parse_qs(url.query)
+            if url.path in ("/", "/index.html"):
+                try:
+                    with open(UI_FILE, "r", encoding="utf-8") as f:
+                        html = f.read()
+                except OSError:
+                    self.send_error(500, "ui/index.html is missing")
+                    return
+                body = html.replace("__TOKEN__", app.token).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if url.path.startswith("/assets/"):
+                name = os.path.basename(url.path)
+                types = {".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
+                ext = os.path.splitext(name)[1].lower()
+                fp = os.path.join(ASSET_DIR, name)
+                if ext not in types or not os.path.isfile(fp):
+                    self.send_error(404)
+                    return
+                with open(fp, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", types[ext])
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if not self._auth(q):
+                return
+            if url.path == "/api/config":
+                with app.cfg_lock:
+                    self._json({"config": app.cfg, "defaults": DEFAULT_PROFILE,
+                                "startup": os.path.exists(startup_path()),
+                                "configFile": CONFIG_FILE, "version": VERSION,
+                                "demo": app.demo, "hotkeyOk": app.hotkey_status()})
+            elif url.path == "/api/devices":
+                self._json(app.devices())
+            elif url.path == "/api/stream":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    while app.engine.running:
+                        data = json.dumps(app.engine.snapshot)
+                        self.wfile.write(f"data: {data}\n\n".encode())
+                        self.wfile.flush()
+                        time.sleep(1 / 60 if time.perf_counter() < app.engine.tester_until else 1 / 30)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    pass
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            if not self._host_ok() or not self._auth():
+                return
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            except ValueError:
+                self._json({"error": "bad json"}, 400)
+                return
+            path = urlparse(self.path).path
+            if path == "/api/config":
+                cfg = app.update_config(body.get("config", {}))
+                self._json({"config": cfg, "hotkeyOk": app.hotkey_status()})
+            elif path == "/api/enabled":
+                with app.engine.lock:
+                    app.engine.set_enabled(bool(body.get("enabled")))
+                if app.tray:
+                    app.tray.refresh()
+                self._json({"enabled": app.engine.enabled})
+            elif path == "/api/listen":
+                app.engine.suspended_until = time.perf_counter() + 8 if body.get("on") else 0
+                if body.get("on"):
+                    with app.engine.lock:
+                        app.engine._release_everything()
+                self._json({"ok": True})
+            elif path == "/api/rumble":
+                left = float(body.get("left", 0.6))
+                right = float(body.get("right", left))
+                secs = min(3.0, max(0.05, float(body.get("seconds", 0.25))))
+                app.engine.pad.rumble(left, secs, right)
+                self._json({"ok": True})
+            elif path == "/api/tester":
+                app.engine.tester_until = time.perf_counter() + 4 if body.get("on") else 0
+                self._json({"ok": True})
+            elif path == "/api/startup":
+                try:
+                    self._json({"startup": set_startup(bool(body.get("on")))})
+                except OSError as e:
+                    self._json({"error": str(e)}, 500)
+            elif path == "/api/quit":
+                self._json({"ok": True})
+                threading.Thread(target=shutdown, args=(app,), daemon=True).start()
+            else:
+                self.send_error(404)
+
+    return Handler
+
+
+class LocalServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR would let a second copy bind the same port.
+    allow_reuse_address = False
+    daemon_threads = True
+
+
+def shutdown(app):
+    time.sleep(0.2)
+    app.engine.running = False
+    with app.engine.lock:
+        app.engine._release_everything()
+    app.server.shutdown()
+    if app.tray:
+        app.tray.stop()
+
+
+def open_ui(page=""):
+    url = f"http://127.0.0.1:{PORT}/" + (f"#{page}" if page else "")
+    candidates = []
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
+                 os.environ.get("LOCALAPPDATA")):
+        if base:
+            candidates += [os.path.join(base, r"Microsoft\Edge\Application\msedge.exe"),
+                           os.path.join(base, r"Google\Chrome\Application\chrome.exe")]
+    candidates += [shutil.which("msedge") or "", shutil.which("chrome") or ""]
+    for exe in candidates:
+        if exe and os.path.exists(exe):
+            try:
+                subprocess.Popen([exe, f"--app={url}", "--window-size=1480,940"],
+                                 close_fds=True)
+                return
+            except OSError:
+                continue
+    webbrowser.open(url)
+
+
+def set_dpi_awareness():
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except (AttributeError, OSError):
+            pass
+
+
+def main():
+    if os.name != "nt":
+        print("XCon runs on Windows only.")
+        return
+    args = set(sys.argv[1:])
+    demo = "--demo" in args
+    set_dpi_awareness()
+    try:
+        server = LocalServer(("127.0.0.1", PORT), None)
+    except OSError:
+        # Already running: just bring up the control panel.
+        if "--no-ui" not in args:
+            open_ui()
+        return
+    cfg = load_config()
+    if not os.path.exists(CONFIG_FILE):
+        save_config(cfg)
+    pad = DemoPad() if demo else XInputPad()
+    out = NullOutput() if demo else WinOutput()
+    engine = Engine(pad, out, cfg)
+    app = App(engine, cfg, demo)
+    app.server = server
+    server.RequestHandlerClass = make_handler(app)
+    server.daemon_threads = True
+    engine.start()
+    if "--no-tray" not in args:
+        try:
+            import tray as tray_mod
+            def toggle():
+                with engine.lock:
+                    engine.set_enabled(not engine.enabled)
+            app.tray = tray_mod.Tray(ICON_FILE, {
+                "open": lambda: open_ui(), "tester": lambda: open_ui("test"), "toggle": toggle,
+                "enabled": lambda: engine.enabled, "startup": lambda: os.path.exists(startup_path()),
+                "set_startup": set_startup, "hotkey": lambda: app.cfg["settings"].get("hotkey", ""),
+                "vk_table": VK,
+                "quit": lambda: threading.Thread(target=shutdown, args=(app,), daemon=True).start(),
+            }, title=APP_NAME)
+            app.tray.start()
+            app.tray.wait_ready()
+        except Exception as e:  # the app still works from its window without a tray icon
+            print("tray unavailable:", e, file=sys.stderr)
+    print(f"{APP_NAME} {VERSION} running on http://127.0.0.1:{PORT}/"
+          + ("  [demo: no real input is sent]" if demo else ""))
+    if "--no-ui" not in args:
+        threading.Timer(0.3, open_ui).start()
+    try:
+        server.serve_forever(poll_interval=0.3)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        engine.running = False
+        with engine.lock:
+            engine._release_everything()
+
+
+if __name__ == "__main__":
+    main()

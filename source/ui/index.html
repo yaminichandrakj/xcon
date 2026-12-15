@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XCon Utility</title>
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/xcon-16.png">
+<link rel="icon" type="image/png" sizes="24x24" href="/assets/xcon-24.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/xcon-32.png">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/xcon-48.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/assets/xcon-64.png">
+<link rel="icon" type="image/png" sizes="128x128" href="/assets/xcon-128.png">
+<link rel="icon" type="image/png" sizes="256x256" href="/assets/xcon-256.png">
+<link rel="apple-touch-icon" href="/assets/xcon-256.png">
+<style>
+:root{
+  --bg:#0A0B0E; --panel:#111318; --raised:#171A20; --hover:#1E222A; --field:#0D0F13;
+  --line:rgba(255,255,255,.065); --line-2:rgba(255,255,255,.12); --line-3:rgba(255,255,255,.2);
+  --fg:#ECEEF2; --muted:#9BA3AF; --faint:#6B7280;
+  --accent:#8B7BFF; --accent-2:#6E5BFF; --accent-soft:rgba(139,123,255,.14); --accent-line:rgba(139,123,255,.55);
+  --ok:#3DDC97; --ok-soft:rgba(61,220,151,.12); --warn:#F5B94A; --danger:#FF5D6C;
+  --r:16px; --r-sm:10px;
+  --font:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --display:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14.5px/1.5 var(--font);color:var(--fg);background:var(--bg);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:84px minmax(0,1fr);height:100vh}
+.rail{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px;border-right:1px solid var(--line);background:var(--panel)}
+.logo{width:40px;height:40px;margin-bottom:14px}
+.nav{width:68px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px 8px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:11.5px;font-weight:600;letter-spacing:.2px;transition:background .15s,color .15s}
+.nav svg.i{width:21px;height:21px}
+.nav:hover{color:var(--fg);background:var(--raised)}
+.nav[aria-current=page]{color:#fff;background:var(--accent-soft)}
+.nav[aria-current=page] svg.i{color:var(--accent)}
+.rail .grow{flex:1}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:16px;padding:12px 22px;min-height:72px;border-bottom:1px solid var(--line)}
+.ident{display:flex;align-items:center;gap:14px;min-width:0}
+.ident-icon{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(160deg,#262A33,#14161B);border:1px solid var(--line-2);color:var(--accent);flex:none}
+.ident-icon svg.i{width:24px;height:24px}
+.ident-title{display:flex;align-items:center;gap:6px;font:600 18px var(--display);letter-spacing:-.1px;white-space:nowrap;overflow:hidden}
+.ident-title span{overflow:hidden;text-overflow:ellipsis}
+.ident-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;background:var(--raised);border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.chip svg.i{width:13px;height:13px}
+.chip.ok{color:var(--ok);background:var(--ok-soft);border-color:rgba(61,220,151,.25)}
+.chip.warn{color:var(--warn);background:rgba(245,185,74,.1);border-color:rgba(245,185,74,.25)}
+.chip.acc{color:#cfc8ff;background:var(--accent-soft);border-color:rgba(139,123,255,.3)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.spacer{flex:1}
+.saved{font-size:12.5px;color:var(--faint);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.saved svg.i{width:14px;height:14px}
+.saved.busy{color:var(--warn)}
+select,input[type=text]{background:var(--field);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:7px 12px;min-height:38px;color:var(--fg)}
+select{cursor:pointer;padding-right:32px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA3AF' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center}
+select:hover,input[type=text]:hover{border-color:var(--line-3)}
+option,optgroup{background:#15171c}
+.field-inline{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);font-weight:600}
+.mode{display:flex;align-items:center;gap:11px;height:44px;padding:0 15px 0 7px;border-radius:999px;border:1px solid var(--line-2);background:var(--raised);position:relative;overflow:hidden;transition:border-color .2s,background .2s}
+.mode .track{width:44px;height:28px;border-radius:999px;background:#2A2E37;position:relative;transition:background .2s var(--ease)}
+.mode .knob{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#C9CED6;transition:transform .22s var(--ease),background .2s}
+.mode .txt{display:flex;flex-direction:column;line-height:1.15;text-align:left}
+.mode .txt small{font-size:10.5px;color:var(--muted);font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+.mode .txt span{font-weight:700;font-size:14px}
+.mode[aria-checked=true]{border-color:var(--accent-line);background:linear-gradient(180deg,rgba(139,123,255,.2),rgba(139,123,255,.08))}
+.mode[aria-checked=true] .track{background:var(--accent-2)}
+.mode[aria-checked=true] .knob{transform:translateX(16px);background:#fff}
+.mode .combo{position:absolute;left:0;bottom:0;height:3px;width:calc(var(--combo,0)*100%);background:#fff}
+.icon-btn{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--muted);transition:all .15s}
+.icon-btn:hover{color:var(--fg);background:var(--raised);border-color:var(--line)}
+.icon-btn.danger:hover{color:#fff;background:rgba(255,93,108,.18);border-color:rgba(255,93,108,.4)}
+.icon-xs{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:8px;border:0;background:transparent;color:var(--faint)}
+.icon-xs:hover{color:var(--fg);background:var(--hover)}
+.icon-xs svg.i{width:15px;height:15px}
+
+.page{flex:1;overflow-y:auto;padding:14px 18px 24px;scrollbar-width:thin;scrollbar-color:#30343d transparent}
+.page[hidden]{display:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;min-width:0}
+.card-h{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.card-h h2,.card-h h3{margin:0;font:600 15px var(--display);letter-spacing:-.1px}
+.card-h p{margin:0;color:var(--muted);font-size:12.5px}
+.kicker{font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--faint)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 13px;border-radius:var(--r-sm);border:1px solid var(--line-2);background:var(--raised);color:var(--fg);font-weight:600;font-size:13.5px;transition:background .15s,border-color .15s,transform .08s;white-space:nowrap}
+.btn:hover{background:var(--hover);border-color:var(--line-3)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent-2);border-color:var(--accent-2);color:#fff}
+.btn.primary:hover{background:#7d6cff}
+.btn.danger{border-color:rgba(255,93,108,.4);color:#ff9aa4}
+.btn.danger:hover{background:rgba(255,93,108,.12)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--fg);background:var(--raised)}
+.btn.sm{min-height:30px;padding:0 10px;font-size:12.5px}
+.btn svg.i{width:16px;height:16px}
+
+/* ---------- 3D controller ---------- */
+.padhost{position:relative;perspective:1500px;perspective-origin:50% 30%}
+.pad3d{position:relative;width:100%;aspect-ratio:800/540;transform-style:preserve-3d;transform:translate(var(--jx,0px),var(--jy,0px)) rotateX(var(--rx,14deg)) rotateY(var(--ry,0deg)) rotateZ(var(--jr,0deg));will-change:transform}
+.waves{opacity:0;transition:opacity .2s}
+.wave{fill:none;stroke:#A99CFF;stroke-width:3;transform-box:fill-box;transform-origin:center}
+.rum-l .waves-l{opacity:var(--rum-l)} .rum-r .waves-r{opacity:var(--rum-r)}
+.rum-l .waves-l .wave{animation:wave .55s ease-out infinite}
+.rum-r .waves-r .wave{animation:wave .3s ease-out infinite}
+@keyframes wave{0%{transform:scale(.5);opacity:.9}100%{transform:scale(2.1);opacity:0}}
+.layer{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.l-back{transform:translateZ(-30px)} .l-mid{transform:translateZ(-10px)} .l-top{transform:translateZ(16px)}
+.padhost.interactive .ctl{pointer-events:auto;cursor:pointer}
+.ctl .cap{transition:fill .08s}
+.ctl .press{transition:transform .07s var(--ease)}
+.ctl.pressed .press{transform:translateY(2.5px)}
+.ctl .glow{opacity:0;transition:opacity .08s}
+.ctl.pressed .glow{opacity:1}
+.ctl.pressed .pcap{fill:rgba(122,104,255,.85)}
+.ctl .ring{fill:none;stroke:var(--accent);stroke-width:2.5;opacity:0;transition:opacity .15s}
+.ctl.hot .ring{opacity:.5}
+.ctl.sel .ring{opacity:1;stroke-width:3}
+.pad-tip{position:absolute;pointer-events:none;padding:6px 10px;border-radius:9px;background:rgba(20,22,28,.96);border:1px solid var(--line-2);font-size:12.5px;white-space:nowrap;transform:translate(-50%,-140%);opacity:0;transition:opacity .12s;z-index:3}
+.pad-tip.on{opacity:1}
+.pad-tip b{font-weight:600}
+.pad-tip span{color:var(--muted)}
+
+/* ---------- test page ---------- */
+.grid12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.s8{grid-column:span 8}.s6{grid-column:span 6}.s4{grid-column:span 4}.s3{grid-column:span 3}.s12{grid-column:span 12}
+.hero{display:flex;flex-direction:column;padding-bottom:12px;background:radial-gradient(120% 90% at 50% 0%,#1A1D25 0%,var(--panel) 60%)}
+.hero .padhost{flex:1;display:flex;align-items:center;justify-content:center;padding:4px 4% 0}
+.hero .pad3d{max-width:760px}
+.pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--raised);font-size:12px;color:var(--muted);font-weight:600}
+.pill b{color:var(--fg);font-family:var(--mono)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,151,.18)}
+.pressing{display:flex;align-items:center;justify-content:center;gap:6px;min-height:30px;flex-wrap:wrap;color:var(--faint);font-size:13px}
+.kc{font:700 12px var(--font);padding:3px 8px;border-radius:7px;background:var(--accent-2);color:#fff}
+.banner{display:flex;align-items:center;gap:12px;padding:5px 6px 5px 14px;margin-bottom:12px;border-radius:12px;background:rgba(245,185,74,.08);border:1px solid rgba(245,185,74,.25);color:#f8d796;font-size:13.5px}
+.banner[hidden]{display:none}
+.banner svg.i{color:var(--warn)}
+.dev-name{font:600 22px var(--display);letter-spacing:-.3px;margin:2px 0 2px;line-height:1.2;word-break:break-word}
+.dev-sub{color:var(--muted);font-size:13px;margin-bottom:12px}
+.note{display:flex;gap:10px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);border:1px solid rgba(139,123,255,.25);color:#d6d0ff;font-size:12.5px;margin-bottom:12px;line-height:1.45}
+.note svg.i{width:16px;height:16px;margin-top:1px;color:var(--accent)}
+.note.warn{background:rgba(245,185,74,.08);border-color:rgba(245,185,74,.25);color:#f8d796}
+.note.warn svg.i{color:var(--warn)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:13px;margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;text-align:right;font-weight:600;word-break:break-word}
+.kv dd small{color:var(--faint);font-weight:500}
+details.tech{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+details.tech summary{cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}
+details.tech pre{white-space:pre-wrap;word-break:break-all;font:11.5px/1.5 var(--mono);color:var(--muted);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;color:var(--muted);padding:24px 8px}
+.empty-state b{color:var(--fg);font:600 16px var(--display)}
+
+.sticks{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.stick-box{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stick-box svg{width:100%;max-width:220px;display:block;margin:0 auto}
+.sp-bound{fill:#0B0D11;stroke:rgba(255,255,255,.14);stroke-width:1.5}
+.sp-grid{stroke:rgba(255,255,255,.05);stroke-width:1}
+.sp-dz{fill:rgba(255,93,108,.08);stroke:rgba(255,93,108,.45);stroke-dasharray:3 4}
+.sp-shape{fill:rgba(139,123,255,.12);stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round}
+.sp-trail{fill:none;stroke:rgba(255,255,255,.35);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sp-dot{fill:#fff;filter:drop-shadow(0 0 6px rgba(139,123,255,.9))}
+.sp-dot.click{fill:var(--accent)}
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px;min-width:0}
+.stat small{display:block;color:var(--faint);font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;white-space:nowrap}
+.stat b{font:600 13.5px var(--mono);white-space:nowrap}
+.stat b.good{color:var(--ok)} .stat b.meh{color:var(--warn)} .stat b.bad{color:var(--danger)}
+.trigs{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.trig{display:flex;flex-direction:column;align-items:center;gap:8px}
+.tbar{position:relative;width:46px;height:150px;border-radius:12px;background:var(--field);border:1px solid var(--line);overflow:hidden}
+.tbar i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,var(--accent-2),#C8C0FF)}
+.tbar em{position:absolute;left:0;right:0;height:2px;background:var(--danger)}
+.trig b{font:600 15px var(--mono)}
+.trig small{color:var(--muted);font-size:12px;text-align:center}
+.keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:8px}
+.key{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;height:56px;border-radius:11px;background:var(--field);border:1px solid var(--line);transition:background .08s,border-color .15s}
+.key b{font:700 14px var(--font)}
+.key small{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.key.tested{border-color:rgba(61,220,151,.4)}
+.key.tested::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.key.pressed{background:var(--accent-2);border-color:var(--accent-2)}
+.key.pressed small{color:#e8e4ff}
+.progress{height:6px;border-radius:999px;background:var(--field);border:1px solid var(--line);overflow:hidden;margin:2px 0 12px}
+.progress i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
+.vib-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.vib-btns .btn{flex-direction:column;height:auto;padding:12px 6px;gap:4px;font-size:12.5px}
+.vib-btns .btn small{color:var(--faint);font-weight:500;font-size:11px}
+.raw{width:100%;border-collapse:collapse;font-size:13px}
+.raw td{padding:5px 0;border-bottom:1px solid var(--line)}
+.raw td:last-child{text-align:right;font:600 13px var(--mono)}
+.raw tr:last-child td{border-bottom:0}
+.raw td:first-child{color:var(--muted)}
+.log{list-style:none;margin:0;padding:0;font-size:13px}
+.log li{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.log li:last-child{border-bottom:0}
+.log .t{margin-left:auto;color:var(--faint);font:12px var(--mono)}
+.log .k{min-width:44px;text-align:center}
+.log .up{color:var(--faint)}
+.gp{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+.gp-btns{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
+.gp-btns span{min-width:30px;height:26px;display:grid;place-items:center;border-radius:6px;background:var(--panel);border:1px solid var(--line);font:600 11px var(--mono);color:var(--faint)}
+.gp-btns span.on{background:var(--accent-2);color:#fff;border-color:var(--accent-2)}
+.gp-axes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px}
+.gp-ax{display:flex;align-items:center;gap:8px;font:11.5px var(--mono);color:var(--muted)}
+.gp-ax div{flex:1;height:6px;border-radius:9px;background:var(--panel);position:relative;overflow:hidden}
+.gp-ax div i{position:absolute;top:0;bottom:0;background:var(--accent)}
+
+/* ---------- tester dashboard ---------- */
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tile2{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tile2 small{font-size:10.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--faint);white-space:nowrap}
+.tile2 b{font:600 19px var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.tile2 b i{font:600 11.5px var(--font);font-style:normal;color:var(--muted);margin-left:4px}
+.tile2 b.good,.tile2 b .good{color:var(--ok)} .tile2 b .meh{color:var(--warn)} .tile2 b .bad{color:var(--danger)}
+.tile2 .sub{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash{display:grid;grid-template-columns:286px minmax(0,1fr) 286px;gap:14px;align-items:stretch}
+.dash .col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card.tight{padding:12px 14px}
+.card.tight .card-h{margin-bottom:8px}
+.dash .hero{display:flex;flex-direction:column;padding:10px 16px 14px;background:radial-gradient(110% 80% at 50% 10%,#1B1E27 0%,var(--panel) 62%)}
+.dash .hero .padhost{flex:1;display:flex;align-items:center;justify-content:center;padding:6px 3% 0;min-height:0}
+.dash .hero .pad3d{max-width:min(660px, calc((100vh - 450px) * 1.48))}
+.stick-box{background:none;border:0;padding:0}
+.stick-box svg,#sbox-L svg,#sbox-R svg{width:100%;max-width:160px;display:block;margin:0 auto}
+.stat-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:8px}
+#sbox-L .stat b,#sbox-R .stat b{font-size:12px}
+#sbox-L .stat small,#sbox-R .stat small{font-size:9.5px}
+.stat{padding:5px 8px}
+.tl{display:grid;grid-template-columns:28px 1fr 46px;align-items:center;gap:10px;margin:6px 0 2px}
+.tl > b{font:700 13px var(--font);color:var(--muted)}
+.tl > span{font:600 13px var(--mono);text-align:right}
+.hbar{position:relative;height:16px;border-radius:8px;background:var(--field);border:1px solid var(--line);overflow:hidden}
+.hbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,var(--accent-2),#C8C0FF)}
+.hbar em{position:absolute;top:-1px;bottom:-1px;width:2px;background:var(--danger)}
+.tinfo{display:block;margin-left:38px;font-size:11.5px;color:var(--faint)}
+.keys-h{display:flex;align-items:center;gap:10px;margin-top:4px;font-size:12.5px;color:var(--muted)}
+.keys-h b{color:var(--fg);font:600 14px var(--display)}
+.dash .progress{margin:6px 0 10px}
+.dash .keys{grid-template-columns:repeat(9,minmax(0,1fr));gap:6px}
+.dash .key{height:40px;border-radius:9px}
+.dash .key b{font-size:13px}
+.dash .key small{font-size:9.5px}
+.vib-btns .btn{padding:9px 4px}
+.slider.compact{margin:8px 0 0}
+.below{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.below .full{grid-column:1/-1}
+.ax{display:grid;grid-template-columns:62px 1fr 64px;align-items:center;gap:10px;padding:4px 0;font-size:12.5px}
+.ax > span:first-child{color:var(--muted)}
+.ax > span:last-child{text-align:right;font:600 12.5px var(--mono)}
+.axb{position:relative;height:8px;border-radius:6px;background:var(--field);border:1px solid var(--line);overflow:hidden}
+.axb i{position:absolute;top:0;bottom:0;background:var(--accent)}
+.axb.center::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line-3)}
+.ident-title{font-size:20px}
+@media (max-width:1350px){ .strip{grid-template-columns:repeat(4,minmax(0,1fr))} }
+@media (max-width:1180px){ .dash{grid-template-columns:1fr 1fr} .dash .hero{grid-column:1/-1;order:-1} .below{grid-template-columns:1fr} }
+@media (max-width:760px){ .dash{grid-template-columns:1fr} .strip{grid-template-columns:repeat(2,minmax(0,1fr))} .dash .keys{grid-template-columns:repeat(6,minmax(0,1fr))} }
+/* ---------- map page ---------- */
+.map-grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;align-items:start}
+.map-left .padhost{max-width:660px;margin:0 auto}
+.maplist{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 18px;margin-top:10px}
+.mgroup h4{margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--faint)}
+.mrow{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:5px 8px;border-radius:10px;border:1px solid transparent;background:transparent;text-align:left;transition:background .12s,border-color .12s}
+.mrow:hover,.mrow.hot{background:var(--raised)}
+.mrow.sel{background:var(--accent-soft);border-color:rgba(139,123,255,.45)}
+.mrow .badge{min-width:40px;height:26px;padding:0 6px;display:grid;place-items:center;border-radius:7px;background:var(--raised);border:1px solid var(--line-2);font:700 11.5px var(--font);color:#d9dcef;transition:background .08s;flex:none}
+.mrow.pressed .badge{background:var(--accent-2);border-color:var(--accent-2);color:#fff}
+.mrow .nm{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.mrow .nm small{color:var(--faint);font-size:11.5px}
+.mrow .act{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow .act.none{color:var(--faint);font-weight:500;font-style:italic}
+.editor{position:sticky;top:0;max-height:calc(100vh - 130px);overflow-y:auto;scrollbar-width:thin}
+.ed-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.ed-badge{min-width:50px;height:50px;padding:0 8px;border-radius:14px;display:grid;place-items:center;font:700 17px var(--display);background:linear-gradient(160deg,#9A8CFF,#5B47F0);color:#fff;box-shadow:0 8px 22px rgba(110,91,255,.35)}
+.ed-head h2{margin:0;font:600 18px var(--display)}
+.ed-head p{margin:0;color:var(--muted);font-size:12.5px}
+.label{display:block;font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--faint);margin:16px 0 8px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:68px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--muted);font-weight:600;font-size:13px;transition:all .15s var(--ease)}
+.tile svg.i{width:21px;height:21px}
+.tile:hover{color:var(--fg);border-color:var(--line-2)}
+.tile[aria-pressed=true]{color:#fff;border-color:var(--accent-line);background:var(--accent-soft)}
+.tile[aria-pressed=true] svg.i{color:var(--accent)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;min-height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--muted);font-weight:600;font-size:13px;transition:all .15s}
+.seg button:hover{color:var(--fg);border-color:var(--line-2)}
+.seg button[aria-pressed=true]{color:#fff;background:var(--accent-2);border-color:var(--accent-2)}
+.opt-list{display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px;min-height:54px;border-radius:12px;border:1px solid var(--line);background:var(--field);transition:all .15s}
+.opt:hover{border-color:var(--line-2)}
+.opt[aria-pressed=true]{border-color:var(--accent-line);background:var(--accent-soft)}
+.opt b{display:block;font-weight:600;font-size:13.5px}
+.opt span{display:block;color:var(--muted);font-size:12px}
+.opt svg.i{color:var(--accent)}
+.keycaps{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:50px;padding:9px 12px;border-radius:12px;background:var(--field);border:1px dashed var(--line-3)}
+.keycap{font:700 13.5px var(--font);padding:5px 10px;border-radius:8px;background:linear-gradient(180deg,#30343E,#22252D);border:1px solid var(--line-3);border-bottom-width:3px;color:#fff}
+.keycaps .plus{color:var(--faint);font-weight:700}
+.keycaps.hk{flex:1;min-height:40px;padding:6px 10px}
+.keycaps .empty{color:var(--faint);font-style:italic;font-size:13px}
+.keycaps.recording{border-color:var(--danger);border-style:solid;box-shadow:0 0 0 3px rgba(255,93,108,.12)}
+.mods-row{display:flex;gap:6px;flex-wrap:wrap}
+.mods-row button{min-height:34px;padding:0 13px;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--muted);font-weight:600;font-size:13px}
+.mods-row button[aria-pressed=true]{color:#fff;background:var(--hover);border-color:var(--accent-line)}
+.row{display:flex;gap:8px;align-items:center}
+.row > select{flex:1;min-width:0}
+.rec-dot{width:9px;height:9px;border-radius:50%;background:var(--danger)}
+.rec-btn.on{border-color:var(--danger);color:#ff9aa4}
+.hint{color:var(--muted);font-size:12.5px;margin:10px 0 0}
+.hint b{color:var(--fg)}
+.linkish{color:#b9afff;background:none;border:0;padding:0;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.listen{display:none;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--accent-line);margin-bottom:10px;font-size:13.5px}
+.listen.on{display:flex}
+.ping{width:10px;height:10px;border-radius:50%;background:var(--accent);animation:ping 1.1s ease-out infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(139,123,255,.7)}100%{box-shadow:0 0 0 12px rgba(139,123,255,0)}}
+
+/* ---------- controls ---------- */
+.slider{margin:12px 0}
+.slider .t{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
+.slider label{font-size:13px;font-weight:600}
+.slider output{font:600 12.5px var(--mono);color:#d6d0ff;background:var(--field);border:1px solid var(--line);padding:1px 8px;border-radius:7px;min-width:58px;text-align:center}
+.slider small{display:block;color:var(--faint);font-size:12px;margin-top:3px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:999px;background:linear-gradient(90deg,var(--accent-2) var(--p),#272B33 var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6.5px;border-radius:50%;background:#fff;border:0;box-shadow:0 0 0 4px rgba(110,91,255,.35),0 2px 6px rgba(0,0,0,.5);transition:transform .12s}
+input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.1)}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 5px rgba(139,123,255,.6)}
+.sw-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.sw-row .t b{display:block;font-weight:600;font-size:13.5px}
+.sw-row .t span{display:block;color:var(--muted);font-size:12px}
+.sw{appearance:none;-webkit-appearance:none;width:42px;height:26px;border-radius:999px;background:#2A2E37;position:relative;cursor:pointer;flex:none;transition:background .2s var(--ease);margin:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#C9CED6;transition:transform .22s var(--ease),background .2s}
+.sw:checked{background:var(--accent-2)}
+.sw:checked::after{transform:translateX(16px);background:#fff}
+.tune-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;max-width:1200px}
+.viz-grid{display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:center}
+svg.viz{width:150px;height:150px}
+.viz-ring{fill:#0B0D11;stroke:rgba(255,255,255,.14);stroke-width:2}
+.viz-dz{fill:rgba(255,93,108,.1);stroke:rgba(255,93,108,.5);stroke-width:1.5;stroke-dasharray:4 4}
+.viz-outer{fill:none;stroke:rgba(139,123,255,.5);stroke-width:1.5;stroke-dasharray:6 5}
+.viz-axis{stroke:rgba(255,255,255,.05);stroke-width:1.5}
+.viz-vec{stroke:var(--accent);stroke-width:4;stroke-linecap:round;opacity:0}
+.viz-vec.on{opacity:1}
+.viz-dot{fill:#4B5563}
+.viz-dot.on{fill:#fff;filter:drop-shadow(0 0 6px rgba(139,123,255,.9))}
+.viz-read{font-size:12px;color:var(--muted);display:flex;gap:14px;margin-top:4px}
+.viz-read b{color:#d6d0ff;font-family:var(--mono)}
+svg.curve{width:100%;height:auto;display:block}
+.curve-bg{fill:#0B0D11;stroke:rgba(255,255,255,.1)}
+.curve-grid{stroke:rgba(255,255,255,.04);fill:none}
+.curve-lin{stroke:rgba(255,255,255,.14);stroke-dasharray:4 4;fill:none}
+.curve-line{stroke:var(--accent);stroke-width:3;fill:none;stroke-linecap:round}
+.curve-dot{fill:#fff;filter:drop-shadow(0 0 6px rgba(139,123,255,.9))}
+.curve-lbl{fill:var(--faint);font:700 10px var(--font);text-anchor:middle;letter-spacing:.8px;text-transform:uppercase}
+.trig-bar{position:relative;height:12px;border-radius:999px;background:var(--field);border:1px solid var(--line);overflow:hidden;margin:6px 0 10px}
+.trig-bar i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#4c3fd0,var(--accent));border-radius:999px}
+.trig-bar.over i{background:linear-gradient(90deg,var(--accent-2),#d9d3ff)}
+.trig-bar em{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--danger)}
+.trig-lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.narrow{max-width:780px;display:flex;flex-direction:column;gap:16px}
+.prof-row{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--field);margin-bottom:8px}
+.prof-row.active{border-color:var(--accent-line);background:var(--accent-soft)}
+.prof-row .name{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prof-row input{flex:1;min-width:0;min-height:32px;padding:4px 10px}
+.tag{font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#fff;background:var(--accent-2);padding:2px 8px;border-radius:999px}
+.icon-sm{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted)}
+.icon-sm:hover{color:var(--fg);background:var(--hover);border-color:var(--line)}
+.icon-sm.confirm{color:#fff;background:var(--danger);width:auto;padding:0 10px;font-size:12px;font-weight:700}
+.icon-sm svg.i{width:16px;height:16px}
+.swatches{display:flex;gap:10px;flex-wrap:wrap}
+.swatch{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--field);font-size:12px;font-weight:600;color:var(--muted);min-width:78px}
+.swatch i{width:40px;height:26px;border-radius:9px;border:1px solid var(--line-2)}
+.swatch[aria-pressed=true]{border-color:var(--accent-line);color:#fff;background:var(--accent-soft)}
+
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);opacity:0;pointer-events:none;padding:9px 16px;border-radius:11px;background:#23262E;border:1px solid var(--line-2);box-shadow:0 12px 40px rgba(0,0,0,.5);font-weight:600;font-size:13.5px;transition:all .22s var(--ease);z-index:20}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.stopped{position:fixed;inset:0;display:none;place-items:center;background:rgba(10,11,14,.94);z-index:30;text-align:center}
+.stopped.on{display:grid}
+.stopped h2{font:600 24px var(--display);margin:0 0 6px}
+.stopped p{color:var(--muted)}
+
+@media (max-width:1250px){
+  .s8,.s4,.s6{grid-column:span 12}.s3{grid-column:span 6}
+  .map-grid{grid-template-columns:1fr}
+  .editor{position:static;max-height:none}
+  .tune-grid{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .s3{grid-column:span 12}
+  .sticks{grid-template-columns:1fr}
+  .field-inline span,.mode .txt small,.saved{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}
+
+/* ================= XCon polish layer ================= */
+:root{
+  --bg:#09090B; --panel:#111114; --raised:#18181C; --hover:#202026; --field:#0C0C0F;
+  --line:rgba(255,255,255,.07); --line-2:rgba(255,255,255,.11); --line-3:rgba(255,255,255,.18);
+  --fg:#F4F4F5; --muted:#A1A1AA; --faint:#71717A;
+  --accent:#8F80FF; --accent-2:#6C58F6; --accent-soft:rgba(143,128,255,.13); --accent-line:rgba(143,128,255,.5);
+  --r:14px; --r-sm:9px;
+  --shadow:0 1px 0 rgba(255,255,255,.035) inset, 0 10px 30px -18px rgba(0,0,0,.8);
+}
+body{background:radial-gradient(1200px 500px at 60% -200px, rgba(108,88,246,.10), transparent 70%), var(--bg)}
+.app{grid-template-columns:80px minmax(0,1fr)}
+.rail{background:rgba(17,17,20,.7);padding:16px 8px 14px;gap:6px}
+.logo{width:40px;height:40px;margin-bottom:18px;border-radius:11px;filter:drop-shadow(0 6px 14px rgba(108,88,246,.35))}
+.nav{position:relative;width:64px;font-size:11px;font-weight:600;letter-spacing:.1px;padding:9px 4px 7px;gap:4px;border-radius:11px}
+.nav svg.i{width:20px;height:20px}
+.nav[aria-current=page]{background:var(--raised);color:var(--fg);box-shadow:0 0 0 1px var(--line-2) inset}
+.nav[aria-current=page]::before{content:"";position:absolute;left:-8px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
+.top{min-height:68px;padding:10px 20px;background:rgba(9,9,11,.6);backdrop-filter:blur(8px)}
+.ident-icon{width:42px;height:42px;border-radius:11px;background:var(--raised);border:1px solid var(--line-2);color:var(--fg)}
+.ident-title{font:650 18px var(--display);letter-spacing:-.2px}
+.ident-meta{display:block;margin-top:2px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ident-meta .sep{margin:0 7px;color:var(--faint)}
+.ident-meta .live{color:var(--ok);font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.ident-meta .live .dot{width:7px;height:7px;box-shadow:0 0 0 3px rgba(61,220,151,.16)}
+.ident-meta .live.off{color:var(--warn)} .ident-meta .live.off .dot{box-shadow:0 0 0 3px rgba(245,185,74,.16)}
+.ident-meta .demo{color:var(--warn);font-weight:600} .ident-meta .lowbatt{color:var(--warn)}
+.field-inline{font-weight:500}
+select,input[type=text],input[type=number]{background:var(--field);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:6px 11px;min-height:36px;color:var(--fg);transition:border-color .15s, box-shadow .15s}
+select:focus-visible,input[type=text]:focus-visible,input[type=number]:focus-visible{outline:none;border-color:var(--accent-line);box-shadow:0 0 0 3px rgba(143,128,255,.18)}
+.mode{height:42px;padding:0 14px 0 6px;background:var(--raised)}
+.mode .txt small{text-transform:none;letter-spacing:0;font-size:11px;font-weight:600}
+.mode .txt span{font-size:13.5px}
+.page{padding:16px 20px 26px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.018),rgba(255,255,255,0) 40%),var(--panel);border-color:var(--line);box-shadow:var(--shadow)}
+.card-h h2{font:650 16px var(--display);letter-spacing:-.2px}
+.card-h h3{font:600 14px var(--display)}
+.card-h p{font-size:12.5px;margin-top:1px}
+.kicker,.label,.tile2 small,.stat small,.mgroup h4,.slider small{text-transform:none!important;letter-spacing:0!important}
+.kicker{font-size:12px;font-weight:600;color:var(--muted)}
+.label{font-size:12.5px;font-weight:600;color:var(--muted);margin:16px 0 7px;display:flex;align-items:center;gap:8px}
+.label .count{margin-left:auto;font:500 11.5px var(--mono);color:var(--faint)}
+.mgroup h4{font-size:12px;font-weight:600;color:var(--faint)}
+.btn{border-radius:var(--r-sm);font-weight:600;background:var(--raised);border-color:var(--line-2)}
+.btn.primary{background:var(--accent-2);border-color:transparent;box-shadow:0 6px 16px -8px rgba(108,88,246,.9)}
+.btn.ghost{color:var(--muted)}
+.btn:disabled,.icon-xs:disabled{opacity:.35;cursor:default}
+.banner{border-radius:11px;background:rgba(245,185,74,.06);border-color:rgba(245,185,74,.2);font-size:13px}
+.banner.info{background:var(--accent-soft);border-color:rgba(143,128,255,.28);color:#DCD6FF;margin-bottom:10px}
+/* tester */
+.strip{gap:10px}
+.tile2{border-radius:12px;padding:10px 13px;background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--panel);box-shadow:var(--shadow)}
+.tile2 small{font-size:12px;font-weight:600;color:var(--muted)}
+.tile2 b{font-size:20px;margin-top:2px;letter-spacing:-.3px}
+.tile2 .sub{font-size:11.5px}
+.dash .col > .card:last-child{flex:1}
+.dash .hero{background:radial-gradient(90% 70% at 50% 35%,rgba(143,128,255,.08),transparent 70%),linear-gradient(180deg,#141418,#0F0F12);position:relative;overflow:hidden}
+.dash .hero::before{content:"";position:absolute;left:0;right:0;bottom:0;height:46%;background:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0/100% 22px,linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0/22px 100%;-webkit-mask:linear-gradient(transparent,#000 40%,transparent);mask:linear-gradient(transparent,#000 40%,transparent);pointer-events:none}
+.dash .hero > *{position:relative}
+.stat{border-radius:8px;background:var(--field)}
+.stat small{font-size:10.5px;font-weight:600;color:var(--faint)}
+.key{background:var(--field);border-color:var(--line)}
+.key.tested{border-color:rgba(61,220,151,.35);background:linear-gradient(180deg,rgba(61,220,151,.06),transparent),var(--field)}
+.key.tested::after{width:auto;height:auto;background:none;content:"✓";color:var(--ok);font:700 10px var(--font);top:3px;right:6px}
+.key.pressed{background:var(--accent-2);border-color:var(--accent);box-shadow:0 0 18px -4px rgba(108,88,246,.8)}
+.progress{height:5px;border:0;background:rgba(255,255,255,.06)}
+.progress i{background:linear-gradient(90deg,#2FBF84,var(--ok))}
+.hbar{height:14px;border-radius:7px}
+.pressing .kc,.kc{background:var(--accent-2);box-shadow:0 4px 12px -4px rgba(108,88,246,.8)}
+.pill{background:var(--field)}
+/* remap */
+.mrow{border-radius:10px}
+.mrow .badge{background:var(--field);border-color:var(--line-2);border-radius:8px}
+.mrow.sel{background:var(--accent-soft);border-color:rgba(143,128,255,.4)}
+.ed-badge{border-radius:13px;background:linear-gradient(150deg,#A194FF,#5A45EC)}
+.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.tile{min-height:62px;border-radius:11px;font-size:12.5px;background:var(--field)}
+.tile svg.i{width:19px;height:19px}
+.seg button{border-radius:8px;min-height:34px;font-size:12.5px}
+.msteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;counter-reset:s}
+.mstep{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 8px 10px 10px;border-radius:11px;background:var(--field);border:1px solid var(--line)}
+.mstep:focus-within{border-color:var(--accent-line)}
+.mnum{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:var(--raised);border:1px solid var(--line-2);font:700 11.5px var(--mono);color:var(--muted);margin-top:1px}
+.mbody{display:flex;flex-direction:column;gap:7px;min-width:0}
+.mkind{font-size:12px;font-weight:600;color:var(--muted)}
+.mbody input[type=text],.mbody select{width:100%;min-height:32px;font-size:13px}
+.mbody .row select{flex:1}
+.mbody input.num{width:84px;min-height:32px;font:600 13px var(--mono)}
+.unit{font-size:12.5px;color:var(--faint)}
+.mtools{display:flex;flex-direction:column;gap:2px}
+.mtools .icon-xs{width:26px;height:24px}
+.mkeys{display:flex;flex-wrap:wrap;gap:5px;min-height:28px;align-items:center}
+.mkeys.recording .empty{color:#ff9aa4}
+.mkeys .empty{color:var(--faint);font-size:12.5px;font-style:italic}
+.keycap.sm{font-size:12px;padding:3px 8px;border-bottom-width:2px;border-radius:7px}
+.mempty{padding:14px;border-radius:11px;border:1px dashed var(--line-3);color:var(--faint);font-size:13px;text-align:center}
+.madd{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.madd .btn svg.i{width:15px;height:15px;color:var(--accent)}
+input[type=number]{-moz-appearance:textfield}
+input[type=number]::-webkit-inner-spin-button{opacity:.4}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Sections">
+    <img class="logo" src="/assets/xcon-64.png" width="40" height="40" alt="XCon">
+    <button class="nav" data-page="test" aria-current="page"><svg class="i" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6C2.6 9.4 2 14.5 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.4-1.4A2 2 0 0 1 9.8 16h4.4a2 2 0 0 1 1.4.6L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.5-.6-6.6-.7-7.3A4 4 0 0 0 17.3 5z"/></svg>Test</button>
+    <button class="nav" data-page="map"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M4 17h6M18 4l3 3-3 3M14 20l-3-3 3-3"/><path d="M21 7h-4M11 17H8"/></svg>Remap</button>
+    <button class="nav" data-page="tune"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Tuning</button>
+    <button class="nav" data-page="profiles"><svg class="i" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg>Profiles</button>
+    <button class="nav" data-page="settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+    <div class="grow"></div>
+    <button class="icon-btn danger" id="quitBtn" title="Quit XCon" aria-label="Quit XCon"><svg class="i" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></button>
+  </nav>
+
+  <div class="main">
+    <header class="top">
+      <div class="ident">
+        <div class="ident-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6C2.6 9.4 2 14.5 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.4-1.4A2 2 0 0 1 9.8 16h4.4a2 2 0 0 1 1.4.6L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.5-.6-6.6-.7-7.3A4 4 0 0 0 17.3 5z"/></svg></div>
+        <div style="min-width:0">
+          <div class="ident-title"><span id="devTitle">Looking for a controller…</span></div>
+          <div class="ident-meta" id="devMeta" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <span class="saved" id="saved"></span>
+      <label class="field-inline"><span>Profile</span><select id="profileSelect" aria-label="Active profile"></select></label>
+      <button class="mode" id="modeSwitch" role="switch" aria-checked="false" title="Let the controller drive the mouse, keyboard and sequences">
+        <span class="track"><span class="knob"></span></span>
+        <span class="txt"><small>PC control</small><span id="modeText">Off</span></span>
+        <span class="combo"></span>
+      </button>
+    </header>
+
+    <!-- TEST -->
+    <section class="page" id="page-test" aria-label="Controller tester">
+      <div class="banner" id="mouseBanner" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>PC control is on, so buttons you press while testing also click, type and run sequences.</span><span class="spacer"></span><button class="btn sm" id="pauseMouse">Pause PC control</button></div>
+      <div class="strip" id="strip">
+        <div class="tile2" title="How often the controller sent new data in the last second, while input was changing"><small>Report rate</small><b><span id="rateVal">–</span><i>Hz</i></b><span class="sub">move a stick to measure</span></div>
+        <div class="tile2" title="How often XCon reads the controller"><small>Polling</small><b><span id="pollVal">–</span><i>Hz</i></b><span class="sub">XCon read rate</span></div>
+        <div class="tile2"><small>Buttons</small><b><span id="tBtns">0</span><i>/ 17</i></b><span class="sub" id="tBtnsSub">press each once</span></div>
+        <div class="tile2" title="How far each stick sits from center when you let go"><small>Stick drift</small><b><span id="tDrift">–</span></b><span class="sub">left · right, at rest</span></div>
+        <div class="tile2" title="Average distance from a perfect circle at the stick's edge"><small>Circularity</small><b><span id="tCirc">–</span></b><span class="sub">left · right error</span></div>
+        <div class="tile2"><small>Triggers</small><b><span id="tTrig">–</span></b><span class="sub">full travel check</span></div>
+        <div class="tile2"><small>VID : PID</small><b><span id="tIds">–</span></b><span class="sub" id="tIdsSub">–</span></div>
+        <div class="tile2"><small>Firmware</small><b><span id="tFw">–</span></b><span class="sub" id="tFwSub">–</span></div>
+      </div>
+      <div class="dash">
+        <div class="col">
+          <div class="card tight"><div class="card-h"><h3>Left stick</h3><span class="spacer"></span><button class="btn sm ghost" data-reset-stick="L">Reset</button></div><div id="sbox-L"></div></div>
+          <div class="card tight"><div class="card-h"><h3>Triggers</h3><span class="spacer"></span><button class="btn sm ghost" id="resetTrig">Reset</button></div><div id="trig-lt"></div><div id="trig-rt"></div></div>
+        </div>
+        <div class="card hero">
+          <div class="padhost" id="padTest"></div>
+          <div class="pressing" id="pressing">Press anything on your controller</div>
+          <div class="keys-h"><b>Button check</b><span id="btnSub">Press every button once</span><span class="spacer"></span><button class="btn sm ghost" id="resetBtns">Reset</button></div>
+          <div class="progress"><i id="btnProgress"></i></div>
+          <div class="keys" id="keys"></div>
+        </div>
+        <div class="col">
+          <div class="card tight"><div class="card-h"><h3>Right stick</h3><span class="spacer"></span><button class="btn sm ghost" data-reset-stick="R">Reset</button></div><div id="sbox-R"></div></div>
+          <div class="card tight">
+            <div class="card-h"><h3>Vibration</h3></div>
+            <div class="vib-btns">
+              <button class="btn" data-vib="left">Heavy<small>left motor</small></button>
+              <button class="btn" data-vib="right">Light<small>right motor</small></button>
+              <button class="btn" data-vib="both">Both<small>together</small></button>
+            </div>
+            <div class="slider compact"><div class="t"><label for="vibStrength">Strength</label><output id="vibStrengthOut">70%</output></div><input type="range" id="vibStrength" min="0.1" max="1" step="0.05" value="0.7" style="--p:66%"></div>
+            <div class="slider compact"><div class="t"><label for="vibDur">Duration</label><output id="vibDurOut">0.6 s</output></div><input type="range" id="vibDur" min="0.1" max="3" step="0.1" value="0.6" style="--p:17%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="below">
+        <div class="card" id="devCard"></div>
+        <div class="card"><div class="card-h"><h3>Raw input</h3><span class="spacer"></span><span class="pill">packet <b id="pktVal">–</b></span></div><div id="rawAxes"></div></div>
+        <div class="card"><div class="card-h"><h3>Event log</h3><span class="spacer"></span><button class="icon-xs" id="clearLog" title="Clear log" aria-label="Clear log"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M9 6V4h6v2"/></svg></button></div>
+          <ul class="log" id="log"><li class="up">Button presses show up here with how long they were held.</li></ul></div>
+        <div class="card full" id="othersCard" hidden>
+          <div class="card-h"><div><h3>Other controllers seen by Windows</h3><p>PlayStation, Switch and other non-XInput pads appear here while this window is focused. Press a button on one to wake it up.</p></div></div>
+          <div id="others"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAP -->
+    <section class="page" id="page-map" aria-label="Mouse mapping" hidden>
+      <div class="map-grid">
+        <div class="card map-left">
+          <div class="card-h"><div><h2>Remap buttons</h2><p>Turn any control into a mouse button, keyboard shortcut or a sequence of actions. Click it on the controller or in the list.</p></div><span class="spacer"></span>
+            <button class="btn sm" id="identifyBtn"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Find a button</button></div>
+          <div class="banner info" id="remapOff" hidden><span>PC control is off. These mappings take effect when you turn it on.</span><span class="spacer"></span><button class="btn sm primary" id="remapOn">Turn on PC control</button></div>
+          <div class="listen" id="listenBanner" role="status"><span class="ping"></span><b>Press any button on your controller…</b><span style="color:var(--muted)">Output is paused.</span><span class="spacer"></span><button class="btn sm" id="listenCancel">Cancel</button></div>
+          <div class="padhost interactive" id="padMap"></div>
+          <div class="maplist" id="mapList"></div>
+          <p class="hint" id="comboHint"></p>
+        </div>
+        <aside class="card editor" id="editor" aria-label="Edit mapping"></aside>
+      </div>
+    </section>
+
+    <section class="page" id="page-tune" aria-label="Movement tuning" hidden><div class="tune-grid" id="tune"></div></section>
+    <section class="page" id="page-profiles" aria-label="Profiles" hidden><div class="narrow" id="profiles"></div></section>
+    <section class="page" id="page-settings" aria-label="Settings" hidden><div class="narrow" id="settings"></div></section>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="stopped" id="stopped"><div><h2>XCon has stopped</h2><p>Your controller is no longer controlling the mouse. You can close this window.</p></div></div>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api = (path, body) => fetch(path, {
+  method: body ? "POST" : "GET",
+  headers: {"X-Token": TOKEN, "Content-Type": "application/json"},
+  body: body ? JSON.stringify(body) : undefined
+}).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ================= icons ================= */
+const IC = {
+  mouse:'<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
+  key:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  scroll:'<path d="m8 8 4-4 4 4M8 16l4 4 4-4M12 4v16"/>',
+  speed:'<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  system:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  none:'<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+  sequence:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  up:'<path d="m18 15-6-6-6 6"/>', down:'<path d="m6 9 6 6 6-6"/>', x:'<path d="M18 6 6 18M6 6l12 12"/>', type:'<path d="M4 7V4h16v3M9 20h6M12 4v16"/>', clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  power:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  kb:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"/>',
+  cycle:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  trash:'<path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  reset:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  toggle:'<rect x="1" y="6" width="22" height="12" rx="6"/><circle cx="16" cy="12" r="3"/>',
+  usb:'<circle cx="10" cy="7" r="1"/><circle cx="4" cy="20" r="1"/><path d="M4.7 19.3 19 5M21 3l-3 1 2 2zM9.26 7.68 5 12l2 5M10 14l5 2 3.5-3.5M18 12l1-1 1 1-1 1z"/>',
+  bt:'<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
+  wifi:'<path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0"/>',
+};
+const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+
+/* ================= controls metadata ================= */
+const CTRL = {
+  A:{name:"A button", short:"A"}, B:{name:"B button", short:"B"}, X:{name:"X button", short:"X"}, Y:{name:"Y button", short:"Y"},
+  LB:{name:"Left bumper", short:"LB"}, RB:{name:"Right bumper", short:"RB"}, LT:{name:"Left trigger", short:"LT"}, RT:{name:"Right trigger", short:"RT"},
+  DUP:{name:"D-pad up", short:"▲"}, DDOWN:{name:"D-pad down", short:"▼"}, DLEFT:{name:"D-pad left", short:"◀"}, DRIGHT:{name:"D-pad right", short:"▶"},
+  LS:{name:"Left stick", short:"LS", stick:"leftStick"}, RS:{name:"Right stick", short:"RS", stick:"rightStick"},
+  L3:{name:"Left stick click", short:"L3"}, R3:{name:"Right stick click", short:"R3"},
+  BACK:{name:"View / Back", short:"View"}, START:{name:"Menu / Start", short:"Menu"}, GUIDE:{name:"Home / Guide", short:"Home"},
+};
+const BUTTON_IDS = ["A","B","X","Y","LB","RB","LT","RT","BACK","START","GUIDE","L3","R3","DUP","DDOWN","DLEFT","DRIGHT"];
+const GROUPS = [["Face buttons",["A","B","X","Y"]],["Shoulders",["LB","RB","LT","RT"]],["Sticks",["LS","RS","L3","R3"]],["D-pad",["DUP","DDOWN","DLEFT","DRIGHT"]],["Center",["BACK","START","GUIDE"]]];
+const STD_MAP = ["A","B","X","Y","LB","RB","LT","RT","BACK","START","L3","R3","DUP","DDOWN","DLEFT","DRIGHT","GUIDE"];
+
+const KEY_LABEL = {CTRL:"Ctrl",SHIFT:"Shift",ALT:"Alt",WIN:"Win",UP:"Up",DOWN:"Down",LEFT:"Left",RIGHT:"Right",
+  PAGEUP:"Page Up",PAGEDOWN:"Page Down",ESC:"Esc",ENTER:"Enter",SPACE:"Space",TAB:"Tab",BACKSPACE:"Backspace",
+  CAPSLOCK:"Caps Lock",PRINTSCREEN:"Print Screen",DELETE:"Delete",INSERT:"Insert",HOME:"Home",END:"End",
+  MINUS:"-",EQUALS:"=",LBRACKET:"[",RBRACKET:"]",BACKSLASH:"\\",SEMICOLON:";",QUOTE:"'",COMMA:",",PERIOD:".",
+  SLASH:"/",BACKTICK:"`",APPS:"Menu key",MEDIA_PLAY_PAUSE:"Play/Pause",MEDIA_NEXT:"Next track",MEDIA_PREV:"Prev track",
+  MEDIA_STOP:"Stop media",VOLUME_UP:"Volume +",VOLUME_DOWN:"Volume −",VOLUME_MUTE:"Mute",BROWSER_BACK:"Browser back",
+  BROWSER_FORWARD:"Browser forward",BROWSER_REFRESH:"Browser refresh"};
+const keyLabel = k => KEY_LABEL[k] || k;
+const MODS = ["CTRL","SHIFT","ALT","WIN"];
+const range = (a, b) => Array.from({length:b - a + 1}, (_, i) => a + i);
+const KEY_GROUPS = [
+  ["Letters", range(65, 90).map(c => String.fromCharCode(c))],
+  ["Numbers", range(0, 9).map(String)],
+  ["Navigation", ["UP","DOWN","LEFT","RIGHT","HOME","END","PAGEUP","PAGEDOWN"]],
+  ["Editing", ["ENTER","ESC","SPACE","TAB","BACKSPACE","DELETE","INSERT","CAPSLOCK","PRINTSCREEN","APPS"]],
+  ["Function", range(1, 24).map(n => "F" + n)],
+  ["Symbols", ["MINUS","EQUALS","LBRACKET","RBRACKET","BACKSLASH","SEMICOLON","QUOTE","COMMA","PERIOD","SLASH","BACKTICK"]],
+  ["Media & browser", ["MEDIA_PLAY_PAUSE","MEDIA_NEXT","MEDIA_PREV","MEDIA_STOP","VOLUME_UP","VOLUME_DOWN","VOLUME_MUTE","BROWSER_BACK","BROWSER_FORWARD","BROWSER_REFRESH"]],
+];
+const PRESETS = [
+  ["Windows", [["Start menu",["WIN"]],["Task view",["WIN","TAB"]],["Switch app",["ALT","TAB"]],["Show desktop",["WIN","D"]],["Close window",["ALT","F4"]],["File Explorer",["WIN","E"]],["Screenshot",["WIN","SHIFT","S"]],["Settings app",["WIN","I"]],["Emoji panel",["WIN","PERIOD"]]]],
+  ["Editing", [["Copy",["CTRL","C"]],["Paste",["CTRL","V"]],["Cut",["CTRL","X"]],["Undo",["CTRL","Z"]],["Redo",["CTRL","Y"]],["Select all",["CTRL","A"]],["Save",["CTRL","S"]]]],
+  ["Browser", [["Next tab",["CTRL","TAB"]],["Previous tab",["CTRL","SHIFT","TAB"]],["New tab",["CTRL","T"]],["Close tab",["CTRL","W"]],["Reopen tab",["CTRL","SHIFT","T"]],["Refresh",["F5"]],["Zoom in",["CTRL","EQUALS"]],["Zoom out",["CTRL","MINUS"]],["Fullscreen",["F11"]]]],
+  ["Media", [["Play / pause",["MEDIA_PLAY_PAUSE"]],["Next track",["MEDIA_NEXT"]],["Previous track",["MEDIA_PREV"]],["Volume up",["VOLUME_UP"]],["Volume down",["VOLUME_DOWN"]],["Mute",["VOLUME_MUTE"]]]],
+  ["Keys", [["Escape",["ESC"]],["Enter",["ENTER"]],["Space",["SPACE"]],["Backspace",["BACKSPACE"]],["Tab",["TAB"]]]],
+];
+const PRESET_FLAT = PRESETS.flatMap(g => g[1]);
+const presetName = keys => (PRESET_FLAT.find(p => p[1].join("+") === keys.join("+")) || [])[0];
+const CODE_MAP = {ArrowUp:"UP",ArrowDown:"DOWN",ArrowLeft:"LEFT",ArrowRight:"RIGHT",Home:"HOME",End:"END",PageUp:"PAGEUP",
+  PageDown:"PAGEDOWN",Insert:"INSERT",Delete:"DELETE",Enter:"ENTER",NumpadEnter:"ENTER",Escape:"ESC",Space:"SPACE",Tab:"TAB",
+  Backspace:"BACKSPACE",CapsLock:"CAPSLOCK",PrintScreen:"PRINTSCREEN",Minus:"MINUS",Equal:"EQUALS",BracketLeft:"LBRACKET",
+  BracketRight:"RBRACKET",Backslash:"BACKSLASH",Semicolon:"SEMICOLON",Quote:"QUOTE",Comma:"COMMA",Period:"PERIOD",Slash:"SLASH",
+  Backquote:"BACKTICK",ContextMenu:"APPS",MediaPlayPause:"MEDIA_PLAY_PAUSE",MediaTrackNext:"MEDIA_NEXT",MediaTrackPrevious:"MEDIA_PREV",
+  AudioVolumeUp:"VOLUME_UP",AudioVolumeDown:"VOLUME_DOWN",AudioVolumeMute:"VOLUME_MUTE",
+  ControlLeft:"CTRL",ControlRight:"CTRL",ShiftLeft:"SHIFT",ShiftRight:"SHIFT",AltLeft:"ALT",AltRight:"ALT",MetaLeft:"WIN",MetaRight:"WIN"};
+function codeToName(code){
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^Numpad\d$/.test(code)) return code.slice(6);
+  if (/^F\d{1,2}$/.test(code)) return code;
+  return CODE_MAP[code] || null;
+}
+const STICK_MODES = [["cursor","Cursor"],["scroll","Scroll"],["arrows","Arrows"],["wasd","WASD"],["none","Off"]];
+const STICK_MODE_LABEL = {cursor:"Move cursor",scroll:"Scroll",arrows:"Arrow keys",wasd:"WASD keys",none:"Off"};
+const MOUSE_LABEL = {left:"Left click",right:"Right click",middle:"Middle click",x1:"Mouse back",x2:"Mouse forward"};
+const SYSTEM = [
+  ["toggle","Toggle PC control","Switch between controlling Windows and normal gaming","toggle"],
+  ["osk","On-screen keyboard","Open or close the Windows on-screen keyboard","kb"],
+  ["profile_next","Next profile","Cycle to the next profile in the list","cycle"],
+];
+const COMBOS = [["BACK,START","View + Menu"],["L3,R3","L3 + R3 (both stick clicks)"],["LB,RB","LB + RB"],["BACK,GUIDE","View + Home"],["","Off (use a mapped button)"]];
+const THEMES = {
+  carbon:{label:"Carbon", f1:"#3A3F4B", f2:"#16181E", side:"#08090C", c1:"#454B58", c2:"#1B1E25", g:"#D9DCE3", rim:"rgba(255,255,255,.22)"},
+  arctic:{label:"Arctic", f1:"#F7F8FA", f2:"#C3C8D0", side:"#7D8490", c1:"#FFFFFF", c2:"#CDD1D8", g:"#3A3F4B", rim:"rgba(255,255,255,.9)"},
+  nebula:{label:"Nebula", f1:"#55449F", f2:"#1C1643", side:"#0B0822", c1:"#5A4BAA", c2:"#211A4D", g:"#E6E1FF", rim:"rgba(210,200,255,.35)"},
+  cobalt:{label:"Cobalt", f1:"#2F67CC", f2:"#102656", side:"#06122C", c1:"#3A70D0", c2:"#132C61", g:"#E3ECFF", rim:"rgba(190,215,255,.35)"},
+};
+
+function describe(a){
+  if (!a) return "Unassigned";
+  switch (a.type){
+    case "mouse": return MOUSE_LABEL[a.button] || "Click";
+    case "double_click": return "Double click";
+    case "key": return a.keys && a.keys.length ? (presetName(a.keys) || a.keys.map(keyLabel).join(" + ")) : "Key (not set)";
+    case "scroll": return "Scroll " + (a.dir || "down");
+    case "speed": return a.mode === "turbo" ? "Turbo (fast)" : "Precision (slow)";
+    case "system": return (SYSTEM.find(s => s[0] === a.command) || [0,"System"])[1];
+    case "macro": case "sequence": { const n = (a.steps || []).length; return n ? `Sequence · ${n} step${n === 1 ? "" : "s"}${a.mode === "repeat" ? ", repeats" : ""}` : "Sequence (empty)"; }
+    default: return "Unassigned";
+  }
+}
+
+/* ================= state ================= */
+let cfg = null, defaults = null, meta = {};
+let page = "test", selected = "A", xi = {}, frame = {buttons:new Set()}, prevPressed = new Set();
+let devInfo = {devices:[], slots:[]};
+let listening = false, listenTimer = 0, recording = false, recStep = null, recMods = new Set();
+let pendingDelete = null, renaming = null, confirmReset = false, renamingDevice = false;
+const prof = () => cfg.profiles[cfg.activeProfile];
+const comboSet = () => new Set(cfg.settings.toggleCombo || []);
+
+/* ================= saving ================= */
+let saveTimer = 0, saving = false;
+function scheduleSave(){
+  const el = $("#saved"); el.classList.add("busy"); el.textContent = "Saving…";
+  clearTimeout(saveTimer); saving = true;
+  saveTimer = setTimeout(async () => {
+    try {
+      const r = await api("/api/config", {config: cfg}); cfg = r.config; el.classList.remove("busy"); el.innerHTML = `${icon("check")}Saved`;
+      if (r.hotkeyOk !== meta.hotkeyOk){ meta.hotkeyOk = r.hotkeyOk; if (page === "settings") renderSettings(); }
+    }
+    catch { el.textContent = "Couldn't save"; }
+    saving = false;
+  }, 250);
+}
+function changed(opts = {}){
+  renderMapList(); applyTheme();
+  if (opts.render !== false) renderPage();
+  scheduleSave();
+}
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("on"), 1900);
+}
+
+/* ================= 3D controller ================= */
+const BODY = "M400 118 L520 118 C580 116 620 104 650 112 C700 124 728 150 742 196 C760 256 782 330 790 392 C798 452 782 500 738 504 C700 508 676 482 656 452 C630 414 600 394 556 392 L244 392 C200 394 170 414 144 452 C124 482 100 508 62 504 C18 500 2 452 10 392 C18 330 40 256 58 196 C72 150 100 124 150 112 C180 104 220 116 280 118 Z";
+const FACE = {Y:[568,170,"#F5C84A"], X:[526,212,"#5AA9FF"], B:[610,212,"#FF6B6B"], A:[568,254,"#3DDC97"]};
+const STICKS = {LS:[232,212,"L3"], RS:[482,318,"R3"]};
+const DPAD = [318,318];
+const TRIG_L = "M128 112 C126 66 142 36 176 28 C204 22 240 22 262 28 C282 34 292 54 292 82 L292 112 Z";
+const BUMP_L = "M60 184 C70 120 102 84 156 74 C194 67 240 77 306 84 Q320 86 320 100 L318 128 C240 132 196 120 156 126 C116 132 88 154 76 194 Q66 200 60 184 Z";
+const mirrorPath = d => { let i = 0; return d.replace(/-?\d+(\.\d+)?/g, n => (i++ % 2 === 0) ? String(800 - +n) : n); };
+const CROSS = (cx, cy, a = 15, l = 44) => `M${cx-a} ${cy-l} h${a*2} v${l-a} h${l-a} v${a*2} h-${l-a} v${l-a} h-${a*2} v-${l-a} h-${l-a} v-${a*2} h${l-a} z`;
+
+function makePad(host, uid, opts = {}){
+  const g = id => `${uid}-${id}`;
+  const defs = `<defs>
+    <linearGradient id="${g("face")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--t-f1)"/><stop offset="1" style="stop-color:var(--t-f2)"/></linearGradient>
+    <radialGradient id="${g("spec")}" cx=".32" cy=".08" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity=".03"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="${g("shade")}" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="${g("rim")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--t-rim)"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="${g("cap")}" cx=".36" cy=".28" r=".8"><stop offset="0" style="stop-color:var(--t-c1)"/><stop offset="1" style="stop-color:var(--t-c2)"/></radialGradient>
+    <linearGradient id="${g("dish")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--t-c2)"/><stop offset="1" style="stop-color:var(--t-c1)"/></linearGradient>
+    <radialGradient id="${g("well")}" cx=".5" cy=".38" r=".62"><stop offset=".6" stop-color="#050608"/><stop offset="1" stop-color="#1A1D24"/></radialGradient>
+    <linearGradient id="${g("trig")}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5B47F0"/><stop offset="1" stop-color="#D2CBFF"/></linearGradient>
+    <filter id="${g("blur")}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="${g("soft")}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5"/></filter>
+    <filter id="${g("floor")}" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="14"/></filter>
+    <pattern id="${g("dots")}" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1.1" fill="#000" fill-opacity=".28"/></pattern>
+    <radialGradient id="${g("gripfade")}" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <mask id="${g("grips")}"><ellipse cx="86" cy="420" rx="92" ry="110" fill="url(#${g("gripfade")})"/><ellipse cx="714" cy="420" rx="92" ry="110" fill="url(#${g("gripfade")})"/></mask>
+    <clipPath id="${g("ltclip")}"><path d="${TRIG_L}"/></clipPath>
+    <clipPath id="${g("rtclip")}"><path d="${mirrorPath(TRIG_L)}"/></clipPath>
+    <linearGradient id="${g("trigcap")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--t-c1)"/><stop offset=".8" style="stop-color:var(--t-c2)"/></linearGradient>
+  </defs>`;
+  const ctl = (id, inner) => `<g class="ctl" data-id="${id}">${inner}</g>`;
+  // back layer: triggers (sit behind the bumpers, toward the back of the shell)
+  let back = defs;
+  for (const [id, m] of [["LT",false],["RT",true]]){
+    const d = m ? mirrorPath(TRIG_L) : TRIG_L, tx = m ? 800 - 206 : 206;
+    back += ctl(id, `<g id="${g("pull-" + id)}">
+      <path d="${d}" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="5"/>
+      <path class="cap" d="${d}" fill="url(#${g("trigcap")})"/>
+      <rect id="${g("fill-" + id)}" clip-path="url(#${g(id.toLowerCase() + "clip")})" x="${m ? 508 : 128}" y="112" width="164" height="0" fill="url(#${g("trig")})" opacity=".95"/>
+      <path d="${d}" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="1.5"/>
+      <path class="ring" d="${d}"/>
+      <text x="${tx}" y="52" text-anchor="middle" dominant-baseline="central" style="fill:var(--t-g);font:700 15px var(--font);opacity:.85">${id}</text></g>`);
+  }
+  // mid layer: bumpers (a band that follows the top edge of the shell)
+  let mid = "";
+  for (const [id, m] of [["LB",false],["RB",true]]){
+    const d = m ? mirrorPath(BUMP_L) : BUMP_L, tx = m ? 800 - 206 : 206;
+    mid += ctl(id, `<path d="${d}" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="5"/>
+      <g class="press"><path class="glow" d="${d}" fill="#7A68FF" filter="url(#${g("blur")})"/>
+      <path class="cap" d="${d}" fill="url(#${g("cap")})"/>
+      <path d="${d}" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="1.2"/>
+      <text x="${tx}" y="93" text-anchor="middle" dominant-baseline="central" style="fill:var(--t-g);font:700 11.5px var(--font);opacity:.8">${id}</text></g>
+      <path class="ring" d="${d}"/>`);
+  }
+  // shell layer: body
+  let shell = `<ellipse cx="400" cy="514" rx="350" ry="20" fill="#000" opacity=".6" filter="url(#${g("floor")})"/>
+    <path d="${BODY}" transform="translate(0 16)" style="fill:var(--t-side)"/>
+    <path d="${BODY}" fill="url(#${g("face")})"/>
+    <path d="${BODY}" fill="url(#${g("dots")})" mask="url(#${g("grips")})"/>
+    <path d="${BODY}" fill="url(#${g("shade")})"/>
+    <path d="${BODY}" fill="url(#${g("spec")})"/>
+    <path d="${BODY}" fill="none" stroke="url(#${g("rim")})" stroke-width="2.5"/>
+    <path d="${BODY}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1"/>`;
+  for (const id in STICKS){ const [cx, cy] = STICKS[id], r = id === "LS" ? 52 : 49;
+    shell += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${g("well")})"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#fff" stroke-opacity=".08"/>`; }
+  shell += `<path d="${CROSS(DPAD[0], DPAD[1] + 4, 18, 48)}" fill="#000" opacity=".4" filter="url(#${g("soft")})"/>`;
+  for (const id in FACE){ const [cx, cy] = FACE[id]; shell += `<circle cx="${cx}" cy="${cy + 6}" r="22" fill="#000" opacity=".45" filter="url(#${g("soft")})"/>`; }
+  shell += `<circle cx="400" cy="166" r="24" fill="#000" opacity=".45" filter="url(#${g("soft")})"/>`;
+  for (const x of [350,450]) shell += `<rect x="${x-19}" y="211" width="38" height="20" rx="10" fill="#000" opacity=".45" filter="url(#${g("soft")})"/>`;
+  // top layer: controls
+  let top = "";
+  for (const [side, cx] of [["l", 96], ["r", 704]])
+    top += `<g class="waves waves-${side}">${[0, 1, 2].map(i => `<circle class="wave" cx="${cx}" cy="420" r="40" style="animation-delay:${i * 0.18}s"/>`).join("")}</g>`;
+  for (const id in STICKS){
+    const [cx, cy] = STICKS[id], r = id === "LS" ? 37 : 35;
+    top += ctl(id, `<circle class="ring" cx="${cx}" cy="${cy}" r="${r + 18}"/>
+      <ellipse id="${g("sh-" + id)}" cx="${cx}" cy="${cy + 8}" rx="${r}" ry="${r * 0.8}" fill="#000" opacity=".55" filter="url(#${g("soft")})"/>
+      <circle cx="${cx}" cy="${cy}" r="17" fill="#0B0C10"/>
+      <g id="${g("cap-" + id)}"><g class="capg">
+        <circle cx="${cx}" cy="${cy + 5}" r="${r}" style="fill:var(--t-side)"/>
+        <circle class="glow" cx="${cx}" cy="${cy}" r="${r}" fill="#7A68FF" filter="url(#${g("blur")})"/>
+        <circle class="cap" cx="${cx}" cy="${cy}" r="${r}" fill="url(#${g("cap")})"/>
+        <circle cx="${cx}" cy="${cy}" r="${r - 3}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="3" stroke-dasharray="1.6 3.2"/>
+        <circle cx="${cx}" cy="${cy}" r="${r - 10}" fill="url(#${g("dish")})"/>
+        <circle cx="${cx}" cy="${cy}" r="${r - 10}" fill="none" stroke="#fff" stroke-opacity=".08"/>
+        <ellipse cx="${cx - 9}" cy="${cy - 12}" rx="12" ry="6" fill="#fff" opacity=".08" transform="rotate(-25 ${cx - 9} ${cy - 12})"/>
+      </g></g>`);
+  }
+  const [dx, dy] = DPAD;
+  top += `<path d="${CROSS(dx, dy + 5)}" style="fill:var(--t-side)"/><path d="${CROSS(dx, dy)}" fill="url(#${g("cap")})"/>
+    <path d="${CROSS(dx, dy)}" fill="none" stroke="#fff" stroke-opacity=".08"/><circle cx="${dx}" cy="${dy}" r="7" fill="#000" opacity=".25"/>`;
+  for (const [id, x, y, w, h, tri] of [["DUP",dx-15,dy-44,30,29,`M${dx} ${dy-36} l-6 8 h12z`],["DDOWN",dx-15,dy+15,30,29,`M${dx} ${dy+36} l-6 -8 h12z`],
+                                       ["DLEFT",dx-44,dy-15,29,30,`M${dx-36} ${dy} l8 -6 v12z`],["DRIGHT",dx+15,dy-15,29,30,`M${dx+36} ${dy} l-8 -6 v12z`]]){
+    top += ctl(id, `<g class="press"><rect class="glow" x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#7A68FF" filter="url(#${g("soft")})"/>
+      <rect class="cap pcap" x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="transparent"/>
+      <path d="${tri}" style="fill:var(--t-g)" opacity=".55"/></g><rect class="ring" x="${x-3}" y="${y-3}" width="${w+6}" height="${h+6}" rx="7"/>`);
+  }
+  for (const id in FACE){
+    const [cx, cy, col] = FACE[id];
+    top += ctl(id, `<circle class="ring" cx="${cx}" cy="${cy}" r="27"/><circle cx="${cx}" cy="${cy + 4}" r="20" style="fill:var(--t-side)"/>
+      <g class="press"><circle class="glow" cx="${cx}" cy="${cy}" r="21" fill="${col}" filter="url(#${g("blur")})"/>
+      <circle class="cap" cx="${cx}" cy="${cy}" r="20" fill="url(#${g("cap")})"/>
+      <circle cx="${cx}" cy="${cy}" r="20" fill="none" stroke="#fff" stroke-opacity=".1"/>
+      <ellipse cx="${cx - 6}" cy="${cy - 9}" rx="8" ry="4" fill="#fff" opacity=".1"/>
+      <text x="${cx}" y="${cy + 1}" text-anchor="middle" dominant-baseline="central" fill="${col}" style="font:700 17px var(--display)">${id}</text></g>`);
+  }
+  top += ctl("GUIDE", `<circle class="ring" cx="400" cy="160" r="29"/><circle cx="400" cy="164" r="22" style="fill:var(--t-side)"/>
+    <g class="press"><circle class="glow" cx="400" cy="160" r="24" fill="#7A68FF" filter="url(#${g("blur")})"/>
+    <circle class="cap" cx="400" cy="160" r="22" fill="url(#${g("cap")})"/>
+    <circle cx="400" cy="160" r="11" fill="none" stroke="#A79BFF" stroke-width="2.5" opacity=".85"/><path d="M400 149v8" stroke="#A79BFF" stroke-width="2.5" stroke-linecap="round" opacity=".85"/></g>`);
+  for (const [id, x, glyph] of [["BACK",350,`<rect x="-6" y="-4" width="8" height="6" rx="1"/><rect x="-2" y="-1" width="8" height="6" rx="1"/>`],["START",450,`<path d="M-5 -3h10M-5 0h10M-5 3h10"/>`]]){
+    top += ctl(id, `<rect class="ring" x="${x-23}" y="200" width="46" height="28" rx="14"/><rect x="${x-18}" y="208" width="36" height="18" rx="9" style="fill:var(--t-side)"/>
+      <g class="press"><rect class="glow" x="${x-18}" y="205" width="36" height="18" rx="9" fill="#7A68FF" filter="url(#${g("soft")})"/>
+      <rect class="cap" x="${x-18}" y="205" width="36" height="18" rx="9" fill="url(#${g("cap")})"/>
+      <g transform="translate(${x} 214)" fill="none" style="stroke:var(--t-g)" stroke-width="1.4" opacity=".75">${glyph}</g></g>`);
+  }
+  host.innerHTML = `<div class="pad3d">
+      <svg class="layer l-back" viewBox="0 0 800 540" aria-hidden="true">${back}</svg>
+      <svg class="layer l-mid" viewBox="0 0 800 540" aria-hidden="true">${mid}</svg>
+      <svg class="layer l-shell" viewBox="0 0 800 540" aria-hidden="true">${shell}</svg>
+      <svg class="layer l-top" viewBox="0 0 800 540" aria-hidden="true">${top}</svg>
+    </div><div class="pad-tip"></div>`;
+  const pad3d = host.querySelector(".pad3d"), tip = host.querySelector(".pad-tip");
+  const els = {};
+  for (const el of host.querySelectorAll(".ctl")) els[el.dataset.id] = el;
+  const st = {rx:14, ry:0, trx:14, try_:0, mx:0, my:0, hot:null};
+  function setHot(id){
+    if (st.hot === id) return;
+    if (st.hot && els[st.hot]) els[st.hot].classList.remove("hot");
+    if (id && els[id] && opts.onSelect) els[id].classList.add("hot");
+    st.hot = id; if (opts.onHot) opts.onHot(id);
+  }
+  host.addEventListener("pointermove", e => {
+    const r = host.getBoundingClientRect();
+    st.mx = (e.clientX - r.left) / r.width - .5; st.my = (e.clientY - r.top) / r.height - .5;
+    const c = e.target.closest(".ctl");
+    setHot(c ? c.dataset.id : null);
+    if (c && opts.tip){ tip.innerHTML = opts.tip(c.dataset.id); tip.style.left = (e.clientX - r.left) + "px"; tip.style.top = (e.clientY - r.top) + "px"; tip.classList.add("on"); }
+    else tip.classList.remove("on");
+  });
+  host.addEventListener("pointerleave", () => { st.mx = st.my = 0; setHot(null); tip.classList.remove("on"); });
+  host.addEventListener("click", e => { const c = e.target.closest(".ctl"); if (c && opts.onSelect) opts.onSelect(c.dataset.id); });
+  const q = id => host.querySelector("#" + g(id));
+  const pull = {LT:q("pull-LT"), RT:q("pull-RT")}, fill = {LT:q("fill-LT"), RT:q("fill-RT")};
+  const caps = {LS:q("cap-LS"), RS:q("cap-RS")}, shadows = {LS:q("sh-LS"), RS:q("sh-RS")};
+  return {
+    els, setHot,
+    update(f){
+      const p = f.buttons || new Set();
+      for (const id of BUTTON_IDS){ const el = els[id]; if (el) el.classList.toggle("pressed", p.has(id)); }
+      for (const id of ["LS","RS"]){
+        const [x, y] = id === "LS" ? [f.lx || 0, f.ly || 0] : [f.rx || 0, f.ry || 0];
+        const [cx, cy, click] = STICKS[id];
+        caps[id].setAttribute("transform", `translate(${(x * 17).toFixed(2)} ${(-y * 17).toFixed(2)})`);
+        shadows[id].setAttribute("transform", `translate(${(x * 24).toFixed(2)} ${(-y * 24 + 2).toFixed(2)})`);
+        els[id].classList.toggle("pressed", p.has(click));
+        els[id].querySelector(".capg").setAttribute("transform", p.has(click) ? `translate(${cx} ${cy}) scale(.93) translate(${-cx} ${-cy})` : "");
+      }
+      for (const id of ["LT","RT"]){
+        const v = f[id.toLowerCase()] || 0;
+        pull[id].setAttribute("transform", `translate(0 ${(v * 7).toFixed(2)})`);
+        fill[id].setAttribute("y", 112 - v * 90); fill[id].setAttribute("height", v * 90);
+      }
+      const t = opts.tilt ?? 5;
+      st.trx = 14 - (f.ly || 0) * t + st.my * 6;
+      st.try_ = (f.lx || 0) * t * 1.3 + st.mx * 8;
+    },
+    rumble(l, r, sec){
+      st.rl = l; st.rr = r; st.rumbleUntil = performance.now() + sec * 1000;
+      host.classList.toggle("rum-l", l > 0); host.classList.toggle("rum-r", r > 0);
+      host.style.setProperty("--rum-l", (0.35 + l * 0.65).toFixed(2)); host.style.setProperty("--rum-r", (0.35 + r * 0.65).toFixed(2));
+      clearTimeout(st.rumbleT); st.rumbleT = setTimeout(() => host.classList.remove("rum-l", "rum-r"), sec * 1000);
+    },
+    tick(){
+      const now = performance.now();
+      if (!reduceMotion && st.rumbleUntil > now){
+        const heavy = st.rl || 0, light = st.rr || 0;
+        // heavy motor: slower, bigger wobble; light motor: fast, fine buzz
+        const a = heavy * 3.2 * Math.sin(now / 21) + light * 1.3 * Math.sin(now / 6.5);
+        const b = heavy * 2.4 * Math.cos(now / 27) + light * 1.1 * Math.cos(now / 5.3);
+        pad3d.style.setProperty("--jx", a.toFixed(2) + "px"); pad3d.style.setProperty("--jy", b.toFixed(2) + "px");
+        pad3d.style.setProperty("--jr", ((heavy * 0.5 * Math.sin(now / 33)) - (light * 0.2 * Math.sin(now / 7))).toFixed(3) + "deg");
+      } else if (st.rumbleUntil){
+        st.rumbleUntil = 0; for (const v of ["--jx","--jy","--jr"]) pad3d.style.removeProperty(v);
+      }
+      if (reduceMotion) return;
+      st.rx += (st.trx - st.rx) * .14; st.ry += (st.try_ - st.ry) * .14;
+      pad3d.style.setProperty("--rx", st.rx.toFixed(2) + "deg");
+      pad3d.style.setProperty("--ry", st.ry.toFixed(2) + "deg");
+    },
+    setSelected(id){ for (const k in els) els[k].classList.toggle("sel", k === id); },
+  };
+}
+function applyTheme(){
+  const t = THEMES[(cfg && cfg.settings.bodyColor) || "carbon"] || THEMES.carbon;
+  for (const h of $$(".padhost")){
+    for (const [k, v] of [["f1",t.f1],["f2",t.f2],["side",t.side],["c1",t.c1],["c2",t.c2],["g",t.g],["rim",t.rim]]) h.style.setProperty("--t-" + k, v);
+  }
+}
+let tested = new Set();
+const padTest = makePad($("#padTest"), "pt", {tilt:6, tip: id => `<b>${esc(CTRL[id].name)}</b>${tested.has(id) || (CTRL[id].stick) ? "" : " <span>· not tested yet</span>"}`});
+const padMap = makePad($("#padMap"), "pm", {tilt:2.5, onSelect: id => select(id), onHot: id => hotRow(id),
+  tip: id => `<b>${esc(CTRL[id].name)}</b> <span>· ${esc(mappingText(id))}</span>`});
+
+/* ================= pages ================= */
+function setPage(p){
+  page = p;
+  for (const b of $$(".nav")){ if (b.dataset.page === p) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }
+  for (const s of $$(".page")) s.hidden = s.id !== "page-" + p;
+  if (p === "test") api("/api/tester", {on:true}).catch(() => {});
+  renderPage();
+}
+$(".rail").addEventListener("click", e => { const b = e.target.closest(".nav"); if (b) setPage(b.dataset.page); });
+function renderPage(){
+  if (!cfg) return;
+  const focusId = document.activeElement?.dataset?.fid;
+  if (page === "map"){ renderMapList(); renderEditor(); }
+  else if (page === "tune") renderTune();
+  else if (page === "profiles") renderProfiles();
+  else if (page === "settings") renderSettings();
+  if (focusId) $(`[data-fid="${focusId}"]`)?.focus();
+  updateLiveWidgets();
+}
+setInterval(() => { if (page === "test") api("/api/tester", {on:true}).catch(() => {}); }, 2000);
+
+/* ================= device identity ================= */
+function activeDevice(){
+  if (frame.source === "browser") return frame.device || {title: frame.name || "Game controller", xinput:false};
+  const slot = devInfo.slots.find(s => s.slot === xi.slot) || devInfo.slots[0];
+  const dev = slot && slot.device != null ? devInfo.devices[slot.device] : null;
+  return Object.assign({}, dev || {}, {slotInfo: slot});
+}
+const devKey = d => `${d.vid || "?"}:${d.pid || "?"}:${d.title || ""}`;
+const nick = d => (cfg && cfg.settings.deviceNames && cfg.settings.deviceNames[devKey(d)]) || null;
+const FAMILY = {xbox360:"Xbox 360", xboxone:"Xbox One", xboxseries:"Xbox Series", ps3:"PlayStation 3", ps4:"PlayStation 4", ps5:"PlayStation 5", switch:"Nintendo Switch", steam:"Steam", generic:"Generic"};
+function connLabel(d){
+  const s = d.slotInfo || {}, b = xi.battery;
+  if (d.bus === "bluetooth") return ["bt","Bluetooth"];
+  if (s.wireless || (b && !["wired","unknown","disconnected"].includes(b.type))) return ["wifi","Wireless"];
+  if (d.bus === "usb") return ["usb","USB"];
+  return ["usb","Connected"];
+}
+function battText(){
+  const b = xi.battery; if (!b || frame.source === "browser") return null;
+  if (b.type === "wired") return "Wired power";
+  if (b.type === "unknown" || b.type === "disconnected") return null;
+  return ["Empty","Low","Medium","Full"][b.level] || null;
+}
+function renderHeader(){
+  const conn = frame.connected, d = conn ? activeDevice() : null;
+  $("#devTitle").textContent = conn ? (nick(d) || d.title || "Game controller") : "No controller connected";
+  const parts = [];
+  if (conn){
+    parts.push(`<span class="live"><span class="dot"></span>Connected</span>`);
+    parts.push(esc(connLabel(d)[1]));
+    parts.push(frame.source === "browser" ? "DirectInput / HID" : `XInput · Player ${(xi.slot ?? 0) + 1}`);
+    if (d.emulates && d.match) parts.push(`<span title="Uses the IDs of a ${esc(d.match)} so games support it">${esc(FAMILY[d.family] || d.match)}-compatible</span>`);
+    const bt = battText(); if (bt) parts.push(`<span class="${xi.battery && xi.battery.level <= 1 && xi.battery.type !== "wired" ? "lowbatt" : ""}">${bt}</span>`);
+  } else parts.push(`<span class="live off"><span class="dot"></span>Plug in or pair a controller</span>`);
+  if (meta.demo) parts.push(`<span class="demo">Demo mode</span>`);
+  const chips = [parts.join('<span class="sep">·</span>')];
+  $("#devMeta").innerHTML = chips.join("");
+}
+function renderDevCard(){
+  const el = $("#devCard");
+  if (!frame.connected){
+    el.innerHTML = `<div class="card-h"><h3>Identification</h3></div><div class="empty-state">${icon("info")}<b>No controller found</b><span>Connect a controller by USB, its wireless receiver or Bluetooth. XInput pads show up right away; others appear when you press a button.</span></div>`;
+    return;
+  }
+  const d = activeDevice(), s = d.slotInfo || {}, u = d.usb || {};
+  const name = nick(d) || d.title || "Game controller", [, conn] = connLabel(d), rows = [];
+  rows.push(["Connection", esc(conn)]);
+  rows.push(["Protocol", frame.source === "browser" ? "DirectInput / HID" : `XInput, player ${(xi.slot ?? 0) + 1}`]);
+  if (s.subtype) rows.push(["Type", esc(s.subtype)]);
+  if (d.vid) rows.push(["Vendor ID", `<span class="mono">${esc(d.vid)}</span> <small>${esc(d.vendorName || "")}</small>`]);
+  if (d.pid) rows.push(["Product ID", `<span class="mono">${esc(d.pid)}</span>`]);
+  if (u.bcdDevice) rows.push(["Firmware rev.", `<span class="mono">${esc(u.bcdDevice)}</span>`]);
+  if (u.usbVersion) rows.push(["USB version", esc(u.usbVersion)]);
+  if (d.driver) rows.push(["Driver", `<span class="mono">${esc(d.driver)}</span>`]);
+  if (s.rumble !== undefined) rows.push(["Vibration", s.rumble ? "Supported" : "Not reported"]);
+  const bt = battText(); if (bt) rows.push(["Battery", bt]);
+  const report = [
+    `Name: ${name}`, d.maker && d.maker !== name ? `Maker: ${d.maker}` : null, d.match ? `Identifies as: ${d.match}` : null,
+    `VID:PID: ${d.vid || "?"}:${d.pid || "?"}`, u.manufacturer ? `USB manufacturer string: ${u.manufacturer}` : null,
+    u.product ? `USB product string: ${u.product}` : null, u.serial ? `USB serial: ${u.serial}` : null,
+    u.bcdDevice ? `Firmware revision: ${u.bcdDevice}` : null, `Connection: ${conn}`, d.driver ? `Driver: ${d.driver}` : null,
+    d.names && d.names.length ? `Windows names: ${d.names.join(" | ")}` : null, d.instance ? `Device instance: ${d.instance}` : null,
+  ].filter(Boolean).join("\n");
+  el.innerHTML = `
+    <div class="card-h"><span class="kicker">Identified as</span><span class="spacer"></span>
+      <button class="icon-xs" id="renameDev" title="Rename this controller" aria-label="Rename this controller">${icon("edit")}</button>
+      <button class="icon-xs" id="copyDev" title="Copy details" aria-label="Copy details">${icon("copy")}</button></div>
+    ${renamingDevice ? `<div class="row" style="margin-bottom:10px"><input type="text" id="devNameInput" value="${esc(name)}" maxlength="60" aria-label="Controller name" style="flex:1;min-width:0"><button class="btn sm primary" id="devNameSave">Save</button></div>`
+      : `<div class="dev-name">${esc(name)}</div>`}
+    <div class="dev-sub">${d.maker && d.maker !== name ? esc(d.maker) + " · " : ""}${d.match ? (d.emulates ? esc(FAMILY[d.family] || "Xbox") + "-compatible controller" : esc(d.match)) : (d.xinput ? "XInput controller" : "Game controller")}</div>
+    ${d.emulates && d.match ? `<div class="note">${icon("info")}<div>It reports Microsoft's <b>${esc(d.match)}</b> IDs (<span class="mono">${esc(d.vid)}:${esc(d.pid)}</span>) so games support it. XCon read its real name from the USB descriptor.</div></div>` : ""}
+    ${!d.title && !d.vid ? `<div class="note warn">${icon("info")}<div>Windows didn't share details for this controller. You can name it yourself with the pencil button.</div></div>` : ""}
+    <dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    <details class="tech"><summary>Technical details</summary><pre>${esc(report)}</pre></details>
+    ${devInfo.devices.length > 1 ? `<details class="tech"><summary>${devInfo.devices.length} controllers connected</summary><pre>${esc(devInfo.devices.map(x => `${x.title}: ${x.vid}:${x.pid} (${x.bus}${x.xinput ? ", XInput" : ""})`).join("\n"))}</pre></details>` : ""}`;
+  el.dataset.report = report;
+}
+$("#devCard").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.id === "copyDev") navigator.clipboard.writeText($("#devCard").dataset.report || "").then(() => toast("Copied controller details"), () => toast("Couldn't copy"));
+  if (t.id === "renameDev"){ renamingDevice = !renamingDevice; renderDevCard(); if (renamingDevice){ $("#devNameInput").focus(); $("#devNameInput").select(); } }
+  if (t.id === "devNameSave") saveDevName();
+});
+$("#devCard").addEventListener("keydown", e => { if (e.target.id === "devNameInput"){ if (e.key === "Enter") saveDevName(); if (e.key === "Escape"){ renamingDevice = false; renderDevCard(); } } });
+function saveDevName(){
+  const v = $("#devNameInput").value.trim(), d = activeDevice();
+  cfg.settings.deviceNames = cfg.settings.deviceNames || {};
+  if (v && v !== d.title) cfg.settings.deviceNames[devKey(d)] = v.slice(0, 60); else delete cfg.settings.deviceNames[devKey(d)];
+  renamingDevice = false; scheduleSave(); renderDevCard(); renderHeader(); toast(v ? "Controller renamed" : "Name reset");
+}
+async function loadDevices(){
+  try { devInfo = await api("/api/devices"); } catch {}
+  renderHeader(); if (!renamingDevice) renderDevCard();
+}
+
+/* ================= tester ================= */
+let log = [], downAt = {};
+const stickData = {L:null, R:null};
+const trig = {lt:{min:1, max:0}, rt:{min:1, max:0}};
+function resetStick(k){ stickData[k] = {bins:new Array(72).fill(0), trail:[]}; }
+resetStick("L"); resetStick("R");
+function stickBox(k){
+  const side = k === "L" ? "Left" : "Right";
+  return `<svg viewBox="-110 -110 220 220" aria-hidden="true">
+    <circle r="100" class="sp-bound"/><path class="sp-grid" d="M-100 0H100M0 -100V100"/><circle r="50" class="sp-grid" fill="none"/>
+    <circle r="10" class="sp-dz" id="sdz-${k}"/><path class="sp-shape" id="sshape-${k}" d=""/>
+    <polyline class="sp-trail" id="strail-${k}" points=""/><circle class="sp-dot" id="sdot-${k}" r="6"/></svg>
+    <div class="stat-row">
+      <div class="stat"><small>${side} X</small><b id="sx-${k}">+0.000</b></div>
+      <div class="stat"><small>${side} Y</small><b id="sy-${k}">+0.000</b></div>
+      <div class="stat" title="How far from center the stick sits when you let go"><small>At rest</small><b id="sc-${k}">–</b></div>
+      <div class="stat" title="Average distance from a perfect circle at the stick's edge"><small>Circularity</small><b id="serr-${k}">rotate it</b></div>
+      <div class="stat"><small>Coverage</small><b id="scov-${k}">0%</b></div>
+    </div>`;
+}
+$("#sbox-L").innerHTML = stickBox("L"); $("#sbox-R").innerHTML = stickBox("R");
+function trigBox(k){ return `<div class="tl"><b>${k.toUpperCase()}</b><div class="hbar"><i id="tfill-${k}"></i><em id="tthr-${k}"></em></div><span id="tval-${k}">0%</span></div><small class="tinfo" id="tinfo-${k}">pull it all the way</small>`; }
+$("#trig-lt").innerHTML = trigBox("lt"); $("#trig-rt").innerHTML = trigBox("rt");
+const KEY_SUB = {A:"face",B:"face",X:"face",Y:"face",LB:"bumper",RB:"bumper",LT:"trigger",RT:"trigger",BACK:"view",START:"menu",GUIDE:"home",L3:"stick click",R3:"stick click",DUP:"up",DDOWN:"down",DLEFT:"left",DRIGHT:"right"};
+$("#keys").innerHTML = BUTTON_IDS.map(id => `<div class="key" id="key-${id}" title="${esc(CTRL[id].name)}"><b>${esc(CTRL[id].short)}</b><small>${KEY_SUB[id]}</small></div>`).join("");
+function renderRaw(){
+  const f = frame, r = f.raw, rows = [];
+  const cbar = v => `<div class="axb center"><i style="${v >= 0 ? `left:50%;width:${v * 50}%` : `left:${50 + v * 50}%;width:${-v * 50}%`}"></i></div>`;
+  const tbar = v => `<div class="axb"><i style="left:0;width:${v * 100}%"></i></div>`;
+  if (f.source === "browser"){
+    (f.axes || []).forEach((v, i) => rows.push([`Axis ${i}`, cbar(v), v.toFixed(3)]));
+    rows.push(["Buttons", "", f.btnCount || 0]);
+  } else {
+    rows.push(["Left X", cbar(f.lx || 0), r ? r[0] : "–"], ["Left Y", cbar(f.ly || 0), r ? r[1] : "–"],
+              ["Right X", cbar(f.rx || 0), r ? r[2] : "–"], ["Right Y", cbar(f.ry || 0), r ? r[3] : "–"],
+              ["LT", tbar(f.lt || 0), r ? r[4] : "–"], ["RT", tbar(f.rt || 0), r ? r[5] : "–"],
+              ["Buttons", "", r ? "0x" + r[6].toString(16).toUpperCase().padStart(4, "0") : "–"]);
+  }
+  $("#rawAxes").innerHTML = rows.map(([k, bar, v]) => `<div class="ax"><span>${k}</span>${bar || "<span></span>"}<span>${esc(v)}</span></div>`).join("");
+  $("#pktVal").textContent = f.source === "browser" ? "–" : (xi.packet ?? "–");
+}
+function renderStrip(){
+  const cls = (v, a, b) => v == null ? "" : v < a ? "good" : v < b ? "meh" : "bad";
+  const pct = v => v == null ? "–" : (v * 100).toFixed(1) + "%";
+  const L = stickData.L, R = stickData.R;
+  $("#tDrift").innerHTML = `<span class="${cls(L.drift, .03, .08)}">${pct(L.drift)}</span> · <span class="${cls(R.drift, .03, .08)}">${pct(R.drift)}</span>`;
+  const e = v => v == null ? "–" : v.toFixed(1) + "%";
+  $("#tCirc").innerHTML = `<span class="${cls(L.err, 8, 15)}">${e(L.err)}</span> · <span class="${cls(R.err, 8, 15)}">${e(R.err)}</span>`;
+  const full = k => trig[k].max >= .99 && trig[k].min <= .01;
+  $("#tTrig").innerHTML = ["lt","rt"].map(k => full(k) ? `<span class="good">✓</span>` : `${Math.round(trig[k].max * 100)}%`).join(" · ");
+  $("#tBtns").textContent = tested.size;
+  $("#tBtns").className = tested.size === BUTTON_IDS.length ? "good" : "";
+  $("#tBtnsSub").textContent = tested.size === BUTTON_IDS.length ? "all buttons work" : `${BUTTON_IDS.length - tested.size} left to press`;
+  const d = frame.connected ? activeDevice() : {}, u = d.usb || {};
+  $("#tIds").textContent = d.vid ? `${d.vid}:${d.pid}` : "–";
+  $("#tIdsSub").textContent = d.vid ? (d.emulates && d.match ? `as ${d.match}` : (d.vendorName || "")) : "–";
+  $("#tFw").textContent = u.bcdDevice || "–";
+  $("#tFwSub").textContent = u.usbVersion ? `USB ${u.usbVersion}${d.driver ? " · " + d.driver : ""}` : (d.driver || "–");
+}
+function updateTester(f){
+  for (const [k, x, y, click] of [["L", f.lx || 0, f.ly || 0, "L3"], ["R", f.rx || 0, f.ry || 0, "R3"]]){
+    const sd = stickData[k], mag = Math.hypot(x, y);
+    if (mag > 0.25){
+      const a = (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2), bin = Math.floor(a / (Math.PI * 2) * 72) % 72;
+      sd.bins[bin] = Math.max(sd.bins[bin], Math.min(1.5, mag));
+    }
+    sd.trail.push([(x * 100).toFixed(1), (-y * 100).toFixed(1)]); if (sd.trail.length > 36) sd.trail.shift();
+    const dot = $("#sdot-" + k); dot.setAttribute("cx", x * 100); dot.setAttribute("cy", -y * 100); dot.classList.toggle("click", f.buttons.has(click));
+    $("#strail-" + k).setAttribute("points", sd.trail.map(p => p.join(",")).join(" "));
+    const filled = []; sd.bins.forEach((r, i) => { if (r > 0.6) filled.push([r, i]); });
+    $("#sshape-" + k).setAttribute("d", filled.length > 2 ? filled.map(([r, i], n) => { const a = (i + .5) / 72 * Math.PI * 2; return (n ? "L" : "M") + (Math.cos(a) * r * 100).toFixed(1) + " " + (-Math.sin(a) * r * 100).toFixed(1); }).join(" ") + (filled.length > 60 ? "Z" : "") : "");
+    const cov = Math.round(filled.length / 72 * 100);
+    $("#scov-" + k).textContent = cov + "%";
+    const e = $("#serr-" + k);
+    if (cov >= 50){
+      const err = filled.reduce((s, [r]) => s + Math.abs(r - 1), 0) / filled.length * 100;
+      e.textContent = err.toFixed(1) + "%"; sd.err = err;
+      e.className = err < 8 ? "good" : err < 15 ? "meh" : "bad";
+    } else { e.textContent = "rotate it"; e.className = ""; sd.err = null; }
+    $("#sx-" + k).textContent = (x >= 0 ? "+" : "") + x.toFixed(3);
+    $("#sy-" + k).textContent = (y >= 0 ? "+" : "") + y.toFixed(3);
+    if (mag < 0.25){ sd.drift = mag; const c = $("#sc-" + k); c.textContent = (mag * 100).toFixed(1) + "%"; c.className = mag < 0.03 ? "good" : mag < 0.08 ? "meh" : "bad"; }
+    if (cfg) $("#sdz-" + k).setAttribute("r", prof()[k === "L" ? "leftStick" : "rightStick"].deadzone * 100);
+  }
+  const thr = cfg ? prof().triggerThreshold : .35;
+  for (const k of ["lt","rt"]){
+    const v = f[k] || 0, t = trig[k];
+    t.min = Math.min(t.min, v); t.max = Math.max(t.max, v);
+    $("#tfill-" + k).style.width = (v * 100) + "%";
+    $("#tthr-" + k).style.left = `calc(${thr * 100}% - 1px)`;
+    $("#tval-" + k).textContent = Math.round(v * 100) + "%";
+    const full = t.max >= .99 && t.min <= .01;
+    $("#tinfo-" + k).innerHTML = full ? `<span style="color:var(--ok)">Full travel, 0 to 100%</span>` : `Reached ${Math.round(t.max * 100)}% · pull it all the way`;
+  }
+  const now = performance.now();
+  for (const id of BUTTON_IDS){
+    const on = f.buttons.has(id), was = prevPressed.has(id);
+    if (on && !was){ tested.add(id); downAt[id] = now; }
+    if (!on && was && downAt[id] != null){ log.unshift({id, held: now - downAt[id]}); if (log.length > 9) log.length = 9; renderLog(); }
+    const k = $("#key-" + id); k.classList.toggle("pressed", on); k.classList.toggle("tested", tested.has(id));
+  }
+  $("#btnProgress").style.width = (tested.size / BUTTON_IDS.length * 100) + "%";
+  $("#btnSub").textContent = tested.size === BUTTON_IDS.length ? "All 17 buttons work" : `${tested.size} of ${BUTTON_IDS.length} tested`;
+  const pressing = BUTTON_IDS.filter(id => f.buttons.has(id));
+  $("#pressing").innerHTML = pressing.length ? pressing.map(id => `<span class="kc">${esc(CTRL[id].short)}</span>`).join("") : (frame.connected ? "Press anything on your controller" : "Waiting for a controller…");
+  $("#rateVal").textContent = frame.source === "browser" ? "–" : (xi.rate || "–");
+  $("#pollVal").textContent = frame.source === "browser" ? "~60" : (xi.pollHz ?? "–");
+  renderRaw(); renderStrip();
+}
+function renderLog(){
+  $("#log").innerHTML = log.length ? log.map(e => `<li><span class="kc k">${esc(CTRL[e.id].short)}</span><span>${esc(CTRL[e.id].name)}</span><span class="t">${Math.round(e.held)} ms</span></li>`).join("")
+    : `<li class="up">Button presses show up here with how long they were held.</li>`;
+}
+$$("[data-reset-stick]").forEach(b => b.addEventListener("click", () => resetStick(b.dataset.resetStick)));
+$("#resetTrig").addEventListener("click", () => { trig.lt = {min:1, max:0}; trig.rt = {min:1, max:0}; });
+$("#resetBtns").addEventListener("click", () => { tested = new Set(); });
+$("#clearLog").addEventListener("click", () => { log = []; renderLog(); });
+for (const [id, fmt] of [["vibStrength", v => Math.round(v * 100) + "%"], ["vibDur", v => (+v).toFixed(1) + " s"]]){
+  $("#" + id).addEventListener("input", e => { const el = e.target; el.style.setProperty("--p", ((el.value - el.min) / (el.max - el.min) * 100) + "%"); $("#" + id + "Out").textContent = fmt(el.value); });
+}
+$$("[data-vib]").forEach(b => b.addEventListener("click", () => {
+  const s = +$("#vibStrength").value, t = +$("#vibDur").value, m = b.dataset.vib;
+  padTest.rumble(m !== "right" ? s : 0, m !== "left" ? s : 0, t);
+  if (frame.source === "browser" && frame.gp && frame.gp.vibrationActuator)
+    frame.gp.vibrationActuator.playEffect("dual-rumble", {duration:t * 1000, strongMagnitude: m !== "right" ? s : 0, weakMagnitude: m !== "left" ? s : 0}).catch(() => {});
+  else api("/api/rumble", {left: m !== "right" ? s : 0, right: m !== "left" ? s : 0, seconds: t}).catch(() => {});
+}));
+$("#pauseMouse").addEventListener("click", () => setMode(false));
+$("#remapOn").addEventListener("click", () => setMode(true));
+
+/* browser Gamepad API: non-XInput controllers */
+function browserPads(){ try { return [...navigator.getGamepads()].filter(Boolean); } catch { return []; } }
+const isXInputPad = gp => /xinput/i.test(gp.id);
+function gpIds(gp){ const m = gp.id.match(/Vendor:\s*([0-9a-f]{4})\s*Product:\s*([0-9a-f]{4})/i); return m ? [m[1].toUpperCase(), m[2].toUpperCase()] : null; }
+function gpFrame(gp){
+  const thr = cfg ? prof().triggerThreshold : .35, b = new Set();
+  gp.buttons.forEach((btn, i) => { const id = STD_MAP[i]; if (!id) return; if (id === "LT" || id === "RT" ? btn.value >= thr : btn.pressed) b.add(id); });
+  const ids = gpIds(gp), dev = ids ? devInfo.devices.find(d => d.vid === ids[0] && d.pid === ids[1]) : null;
+  const name = gp.id.replace(/\s*\(.*\)\s*$/, "").trim() || "Game controller";
+  return {connected:true, source:"browser", gp, mapping:gp.mapping || "non-standard", buttons:b,
+    lx:gp.axes[0] || 0, ly:-(gp.axes[1] || 0), rx:gp.axes[2] || 0, ry:-(gp.axes[3] || 0),
+    lt:gp.buttons[6] ? gp.buttons[6].value : 0, rt:gp.buttons[7] ? gp.buttons[7].value : 0,
+    axes:gp.axes, btnCount:gp.buttons.length, name,
+    device: dev ? Object.assign({}, dev) : {title:name, vid:ids && ids[0], pid:ids && ids[1], xinput:false}};
+}
+let othersSig = "";
+function renderOthers(pads){
+  const others = pads.filter(gp => !isXInputPad(gp));
+  $("#othersCard").hidden = !others.length;
+  if (!others.length) return;
+  $("#others").innerHTML = others.map(gp => {
+    const ids = gpIds(gp);
+    return `<div class="gp"><b>${esc(gp.id.replace(/\s*\(.*\)\s*$/, "") || "Controller")}</b> <span class="chip">${ids ? `<span class="mono">${ids[0]}:${ids[1]}</span>` : "no IDs"}</span> <span class="chip">${gp.mapping === "standard" ? "Standard layout" : "Custom layout"}</span>
+      <div class="gp-btns">${gp.buttons.map((b, i) => `<span class="${b.pressed ? "on" : ""}">${i}</span>`).join("")}</div>
+      <div class="gp-axes">${gp.axes.map((v, i) => `<div class="gp-ax">A${i}<div><i style="${v >= 0 ? `left:50%;width:${v * 50}%` : `left:${50 + v * 50}%;width:${-v * 50}%`}"></i></div>${v.toFixed(2)}</div>`).join("")}</div></div>`;
+  }).join("");
+}
+
+/* ================= mapping page ================= */
+function mappingText(id){
+  if (!cfg) return "";
+  const c = CTRL[id];
+  return c.stick ? STICK_MODE_LABEL[prof()[c.stick].mode] : describe(prof().buttons[id]);
+}
+function renderMapList(){
+  if (!cfg) return;
+  $("#mapList").innerHTML = GROUPS.map(([gname, ids]) => `<div class="mgroup"><h4>${gname}</h4>${ids.map(id => {
+    const none = CTRL[id].stick ? prof()[CTRL[id].stick].mode === "none" : (prof().buttons[id] || {}).type === "none";
+    return `<button class="mrow ${id === selected ? "sel" : ""}" id="row-${id}" data-id="${id}"><span class="badge">${esc(CTRL[id].short)}</span>
+      <span class="nm"><span class="act ${none ? "none" : ""}">${esc(mappingText(id))}</span><small>${esc(CTRL[id].name)}</small></span></button>`;
+  }).join("")}</div>`).join("");
+  padMap.setSelected(selected);
+  const combo = cfg.settings.toggleCombo || [];
+  $("#comboHint").innerHTML = combo.length >= 2 ? `Hold ${combo.map(b => `<b>${esc(CTRL[b].short)}</b>`).join(" + ")} on the controller to turn PC control on or off.` : "The toggle combo is off. Map a button to Toggle PC control to switch from the controller.";
+}
+$("#mapList").addEventListener("click", e => { const r = e.target.closest(".mrow"); if (r) select(r.dataset.id); });
+$("#mapList").addEventListener("pointerover", e => { const r = e.target.closest(".mrow"); padMap.setHot(r ? r.dataset.id : null); });
+$("#mapList").addEventListener("pointerleave", () => padMap.setHot(null));
+function hotRow(id){ for (const r of $$(".mrow")) r.classList.toggle("hot", r.dataset.id === id); }
+function select(id){ selected = id; renderMapList(); renderEditor(); $("#editor").scrollTop = 0; }
+
+/* shared widgets */
+function getPath(path){ const [root, ...rest] = path.split("."); let o = root === "p" ? prof() : cfg.settings; for (const k of rest) o = o[k]; return o; }
+function setPath(path, v){ const [root, ...rest] = path.split("."); let o = root === "p" ? prof() : cfg.settings; for (const k of rest.slice(0, -1)) o = o[k]; o[rest.at(-1)] = v; }
+const F = {
+  pct: function pct(v){ return Math.round(v * 100) + "%"; },
+  px: function px(v){ return Math.round(v) + " px/s"; },
+  x: function x(v){ return (+v).toFixed(2) + "×"; },
+  pow: function pow(v){ return (+v).toFixed(1); },
+  sec: function sec(v){ return (+v).toFixed(2) + " s"; },
+  ms: function ms(v){ return Math.round(v) + " ms"; },
+  nps: function nps(v){ return Math.round(v) + " /s"; },
+};
+function slider(path, label, min, max, step, fmt, help){
+  const v = getPath(path), pct = ((v - min) / (max - min)) * 100, id = "s-" + path.replace(/\./g, "-");
+  return `<div class="slider"><div class="t"><label for="${id}">${label}</label><output for="${id}" data-out="${path}">${fmt(v)}</output></div>
+    <input type="range" id="${id}" data-fid="${id}" data-path="${path}" data-fmt="${fmt.name}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${pct}%">
+    ${help ? `<small>${help}</small>` : ""}</div>`;
+}
+function sw(path, title, sub){
+  const id = "w-" + path.replace(/\./g, "-");
+  return `<div class="sw-row"><label class="t" for="${id}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</label>
+    <input type="checkbox" role="switch" class="sw" id="${id}" data-fid="${id}" data-path="${path}" ${getPath(path) ? "checked" : ""}></div>`;
+}
+function seg(items, current, attr, label){
+  return `<div class="seg" role="group" aria-label="${label}">${items.map(([v, t]) =>
+    `<button data-fid="${attr}-${v}" data-${attr}="${v}" aria-pressed="${v === current}">${t}</button>`).join("")}</div>`;
+}
+document.addEventListener("input", e => {
+  const el = e.target; if (!el.dataset.path) return;
+  if (el.type === "range"){
+    const v = parseFloat(el.value); setPath(el.dataset.path, v);
+    el.style.setProperty("--p", ((v - el.min) / (el.max - el.min)) * 100 + "%");
+    const out = $(`output[data-out="${el.dataset.path}"]`); if (out) out.textContent = F[el.dataset.fmt](v);
+    updateLiveWidgets(); changed({render:false});
+  } else if (el.type === "checkbox"){ setPath(el.dataset.path, el.checked); changed({render:false}); }
+});
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-smode]");
+  if (t){ const [k, m] = t.dataset.smode.split("|"); prof()[k].mode = m; changed(); }
+  const g = e.target.closest("[data-goto]"); if (g) setPage(g.dataset.goto);
+});
+
+function stickCard(key, title){
+  const sc = prof()[key];
+  return `<div class="card"><div class="card-h"><div><h3>${title}</h3><p>${STICK_MODE_LABEL[sc.mode]} · move the stick to see it live</p></div></div>
+    ${seg(STICK_MODES.map(([v, t]) => [key + "|" + v, t]), key + "|" + sc.mode, "smode", title + " mode")}
+    <div class="viz-grid" style="margin-top:14px">${vizSvg(key)}<div>
+      ${slider(`p.${key}.deadzone`, "Deadzone", 0, 0.5, 0.01, F.pct, "Ignore small drift near the center")}
+      ${slider(`p.${key}.outer`, "Full-speed edge", 0.6, 1, 0.01, F.pct)}</div></div>
+    <div class="viz-read" data-read="${key}"></div>
+    ${sw(`p.${key}.invertX`, "Invert horizontal")}${sw(`p.${key}.invertY`, "Invert vertical")}</div>`;
+}
+function vizSvg(key){
+  return `<svg class="viz" viewBox="-110 -110 220 220" data-viz="${key}" aria-hidden="true">
+    <circle r="100" class="viz-ring"/><line x1="-100" x2="100" y1="0" y2="0" class="viz-axis"/><line x1="0" x2="0" y1="-100" y2="100" class="viz-axis"/>
+    <circle class="viz-outer" r="95"/><circle class="viz-dz" r="15"/><line class="viz-vec" x1="0" y1="0" x2="0" y2="0"/><circle class="viz-dot" r="8"/></svg>`;
+}
+function renderEditor(){
+  const el = $("#editor"), c = CTRL[selected];
+  let h = `<div class="ed-head"><div class="ed-badge">${esc(c.short)}</div><div><h2>${esc(c.name)}</h2><p>${c.stick ? "Choose what this stick does" : "Choose what this button does"}</p></div></div>`;
+  if (c.stick){
+    const sc = prof()[c.stick];
+    el.innerHTML = h + `<span class="label">Stick mode</span>${seg(STICK_MODES.map(([v, t]) => [c.stick + "|" + v, t]), c.stick + "|" + sc.mode, "smode", "Stick mode")}
+      <div class="viz-grid" style="margin-top:16px">${vizSvg(c.stick)}<div>${slider(`p.${c.stick}.deadzone`, "Deadzone", 0, 0.5, 0.01, F.pct)}${slider(`p.${c.stick}.outer`, "Full-speed edge", 0.6, 1, 0.01, F.pct)}</div></div>
+      <div class="viz-read" data-read="${c.stick}"></div>
+      <p class="hint">Cursor speed, curves and scrolling are in <button class="linkish" data-goto="tune">Tuning</button>.</p>`;
+    return;
+  }
+  const a = prof().buttons[selected], tileType = a.type === "double_click" ? "mouse" : a.type;
+  if (comboSet().has(selected) && comboSet().size >= 2)
+    h += `<div class="note warn">${icon("info")}<div>This button is part of the PC control toggle combo, so its action fires when you <b>tap and release</b> it instead of while held.</div></div>`;
+  h += `<span class="label" style="margin-top:0">Action</span><div class="tiles">${[["mouse","Mouse"],["key","Keyboard"],["sequence","Sequence"],["scroll","Scroll"],["speed","Speed"],["system","System"],["none","None"]]
+      .map(([t, l]) => `<button class="tile" data-fid="tile-${t}" data-type="${t}" aria-pressed="${tileType === t}">${icon(t)}${l}</button>`).join("")}</div>`;
+  if (tileType === "mouse"){
+    h += `<span class="label">Mouse button</span>${seg([["left","Left"],["right","Right"],["middle","Middle"],["x1","Back"],["x2","Forward"],["double","Double-click"]], a.type === "double_click" ? "double" : a.button, "mbtn", "Mouse button")}
+      <p class="hint">Holding the controller button holds the mouse button, so you can drag and select.</p>`;
+  } else if (a.type === "key"){
+    const keys = a.keys || [], main = keys.find(k => !MODS.includes(k)) || "";
+    h += `<span class="label">Shortcut</span>
+      <div class="keycaps ${recording ? "recording" : ""}" aria-live="polite">${recording && !keys.length ? `<span class="empty">Press a key combination…</span>` :
+        keys.length ? keys.map(k => `<span class="keycap">${esc(keyLabel(k))}</span>`).join(`<span class="plus">+</span>`) : `<span class="empty">No key set</span>`}</div>
+      <div class="row" style="margin-top:8px"><select data-fid="preset" id="presetSel" aria-label="Common shortcuts"><option value="">Common shortcuts…</option>${
+        PRESETS.map(([gname, list]) => `<optgroup label="${gname}">${list.map(([n, k]) => `<option value="${k.join("+")}" ${k.join("+") === keys.join("+") ? "selected" : ""}>${n} (${k.map(keyLabel).join(" + ")})</option>`).join("")}</optgroup>`).join("")}</select>
+        <button class="btn rec-btn ${recording ? "on" : ""}" data-fid="rec" id="recBtn"><span class="rec-dot"></span>${recording ? "Stop" : "Record"}</button></div>
+      <span class="label">Or build it</span>
+      <div class="mods-row" role="group" aria-label="Modifier keys">${MODS.map(m => `<button data-fid="mod-${m}" data-mod="${m}" aria-pressed="${keys.includes(m)}">${keyLabel(m)}</button>`).join("")}</div>
+      <div class="row" style="margin-top:8px"><select data-fid="mainkey" id="mainKey" aria-label="Key"><option value="">(modifiers only)</option>${
+        KEY_GROUPS.map(([gname, list]) => `<optgroup label="${gname}">${list.map(k => `<option value="${k}" ${k === main ? "selected" : ""}>${esc(keyLabel(k))}</option>`).join("")}</optgroup>`).join("")}</select></div>
+      ${sw("p.buttons." + selected + ".repeat", "Repeat while held", "Keeps typing the key, like holding it on a keyboard")}`;
+  } else if (a.type === "scroll"){
+    h += `<span class="label">Direction</span>${seg([["up","Up"],["down","Down"],["left","Left"],["right","Right"]], a.dir, "sdir", "Scroll direction")}
+      <p class="hint">Repeats while held, at the scroll speed set in <button class="linkish" data-goto="tune">Tuning</button>.</p>`;
+  } else if (a.type === "speed"){
+    const p = prof().pointer;
+    h += `<span class="label">While held</span><div class="opt-list">
+      <button class="opt" data-fid="spd-precision" data-spd="precision" aria-pressed="${a.mode !== "turbo"}">${icon("speed")}<div><b>Precision</b><span>Slow the cursor to ${Math.round(p.precision * 100)}% for small targets</span></div></button>
+      <button class="opt" data-fid="spd-turbo" data-spd="turbo" aria-pressed="${a.mode === "turbo"}">${icon("speed")}<div><b>Turbo</b><span>Speed the cursor up ${(+p.turbo).toFixed(1)}× to cross big screens</span></div></button></div>`;
+  } else if (a.type === "system"){
+    h += `<span class="label">Command</span><div class="opt-list">${SYSTEM.map(([v, t, d, ic]) =>
+      `<button class="opt" data-fid="sys-${v}" data-sys="${v}" aria-pressed="${a.command === v}">${icon(ic)}<div><b>${t}</b><span>${d}</span></div></button>`).join("")}</div>`;
+  } else if (a.type === "sequence" || a.type === "macro"){
+    const steps = a.steps || (a.steps = []);
+    h += `<span class="label">Runs</span>${seg([["once","Once per press"],["repeat","Repeat while held"]], a.mode === "repeat" ? "repeat" : "once", "mmode", "Sequence mode")}
+      <span class="label">Steps <span class="count">${steps.length} / 64</span></span>
+      ${steps.length ? `<ol class="msteps">${steps.map((st, i) => macroStep(st, i, steps.length)).join("")}</ol>` : `<div class="mempty">No steps yet. Add the first one below.</div>`}
+      <div class="madd" role="group" aria-label="Add a step">
+        <button class="btn sm" data-madd="key">${icon("key")}Shortcut</button>
+        <button class="btn sm" data-madd="text">${icon("type")}Text</button>
+        <button class="btn sm" data-madd="click">${icon("mouse")}Click</button>
+        <button class="btn sm" data-madd="scroll">${icon("scroll")}Scroll</button>
+        <button class="btn sm" data-madd="wait">${icon("clock")}Pause</button>
+      </div>
+      <p class="hint">Steps run top to bottom when you press the button. Text is typed exactly as written, emoji and accents included.</p>`;
+  } else h += `<p class="hint">This button does nothing while PC control is on, so games can still use it normally.</p>`;
+  h += `<div style="margin-top:18px"><button class="btn ghost sm" data-fid="resetbtn" id="resetBtn">${icon("reset")}Reset to default</button></div>`;
+  el.innerHTML = h;
+}
+function macroStep(st, i, n){
+  const tools = `<div class="mtools">
+    <button class="icon-xs" data-mup="${i}" ${i ? "" : "disabled"} title="Move up" aria-label="Move step ${i + 1} up">${icon("up")}</button>
+    <button class="icon-xs" data-mdown="${i}" ${i < n - 1 ? "" : "disabled"} title="Move down" aria-label="Move step ${i + 1} down">${icon("down")}</button>
+    <button class="icon-xs" data-mdel="${i}" title="Remove" aria-label="Remove step ${i + 1}">${icon("x")}</button></div>`;
+  let body = "", kind = "";
+  if (st.t === "key"){
+    kind = "Shortcut";
+    const keys = st.keys || [], rec = recording && recStep === i;
+    body = `<div class="mkeys ${rec ? "recording" : ""}">${rec && !keys.length ? `<span class="empty">Press keys…</span>` : keys.length ? keys.map(k => `<span class="keycap sm">${esc(keyLabel(k))}</span>`).join("") : `<span class="empty">Not set</span>`}</div>
+      <div class="row"><select class="mpreset" data-i="${i}" data-fid="m-preset-${i}" aria-label="Common shortcuts"><option value="">Common…</option>${PRESETS.map(([gname, list]) => `<optgroup label="${gname}">${list.map(([nm, k]) => `<option value="${k.join("+")}" ${k.join("+") === keys.join("+") ? "selected" : ""}>${nm}</option>`).join("")}</optgroup>`).join("")}</select>
+      <button class="btn sm rec-btn ${rec ? "on" : ""}" data-mrec="${i}" data-fid="m-rec-${i}"><span class="rec-dot"></span>${rec ? "Stop" : "Record"}</button></div>`;
+  } else if (st.t === "text"){
+    kind = "Type text";
+    body = `<input type="text" class="mtext" data-i="${i}" data-fid="m-text-${i}" maxlength="500" value="${esc(st.text || "")}" placeholder="Text to type" aria-label="Text to type">`;
+  } else if (st.t === "click"){
+    kind = "Click";
+    const v = (st.double ? "double-" : "") + (st.button || "left");
+    body = `<select class="mclick" data-i="${i}" data-fid="m-click-${i}" aria-label="Click type">${[["left","Left click"],["right","Right click"],["middle","Middle click"],["double-left","Double-click"],["x1","Back button"],["x2","Forward button"]].map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  } else if (st.t === "scroll"){
+    kind = "Scroll";
+    body = `<div class="row"><select class="mscroll" data-i="${i}" data-fid="m-scroll-${i}" aria-label="Scroll direction">${["up","down","left","right"].map(d => `<option value="${d}" ${d === st.dir ? "selected" : ""}>${d[0].toUpperCase() + d.slice(1)}</option>`).join("")}</select>
+      <input type="number" class="mnotch num" data-i="${i}" data-fid="m-notch-${i}" min="1" max="20" value="${st.notches || 1}" aria-label="Notches"><span class="unit">notches</span></div>`;
+  } else {
+    kind = "Pause";
+    body = `<div class="row"><input type="number" class="mwait num" data-i="${i}" data-fid="m-wait-${i}" min="0" max="10000" step="10" value="${st.ms ?? 100}" aria-label="Pause length in milliseconds"><span class="unit">ms</span></div>`;
+  }
+  return `<li class="mstep"><span class="mnum">${i + 1}</span><div class="mbody"><span class="mkind">${kind}</span>${body}</div>${tools}</li>`;
+}
+const macroTarget = () => { const a = prof().buttons[selected]; return recStep != null && a.steps ? a.steps[recStep] : a; };
+function setAction(a){ prof().buttons[selected] = a; changed(); }
+$("#editor").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t || CTRL[selected].stick) return;
+  const a = prof().buttons[selected], d = t.dataset;
+  if (d.type){
+    if (d.type === (a.type === "double_click" ? "mouse" : a.type)) return;
+    setAction({mouse:{type:"mouse",button:"left"}, key:{type:"key",keys:[],repeat:false}, scroll:{type:"scroll",dir:"down"},
+      speed:{type:"speed",mode:"precision"}, system:{type:"system",command:"toggle"}, none:{type:"none"},
+      sequence:{type:"sequence",mode:"once",steps:[{t:"key",keys:["CTRL","C"]},{t:"wait",ms:80},{t:"key",keys:["CTRL","V"]}]}}[d.type]);
+  } else if (d.mbtn) setAction(d.mbtn === "double" ? {type:"double_click",button:"left"} : {type:"mouse",button:d.mbtn});
+  else if (d.mod){ const keys = new Set(a.keys || []); keys.has(d.mod) ? keys.delete(d.mod) : keys.add(d.mod); a.keys = orderKeys([...keys]); changed(); }
+  else if (d.sdir){ a.dir = d.sdir; changed(); }
+  else if (d.spd){ a.mode = d.spd; changed(); }
+  else if (d.sys){ a.command = d.sys; changed(); }
+  else if (t.id === "recBtn") recording ? stopRecording() : startRecording(null);
+  else if (d.mmode){ a.mode = d.mmode; changed(); }
+  else if (d.madd){
+    if ((a.steps || []).length >= 64){ toast("A sequence can have up to 64 steps"); return; }
+    a.steps.push({key:{t:"key",keys:[]}, text:{t:"text",text:""}, click:{t:"click",button:"left"}, scroll:{t:"scroll",dir:"down",notches:3}, wait:{t:"wait",ms:200}}[d.madd]);
+    changed(); if (d.madd === "key") startRecording(a.steps.length - 1);
+    else setTimeout(() => $(`#editor .mstep:last-child input, #editor .mstep:last-child select`)?.focus(), 0);
+  }
+  else if (d.mdel != null){ a.steps.splice(+d.mdel, 1); changed(); }
+  else if (d.mup != null){ const i = +d.mup; [a.steps[i - 1], a.steps[i]] = [a.steps[i], a.steps[i - 1]]; changed(); }
+  else if (d.mdown != null){ const i = +d.mdown; [a.steps[i + 1], a.steps[i]] = [a.steps[i], a.steps[i + 1]]; changed(); }
+  else if (d.mrec != null){ recording && recStep === +d.mrec ? stopRecording() : startRecording(+d.mrec); }
+  else if (t.id === "resetBtn"){ setAction(structuredClone(defaults.buttons[selected])); toast("Reset to default"); }
+});
+$("#editor").addEventListener("change", e => {
+  if (CTRL[selected].stick) return;
+  const a = prof().buttons[selected];
+  if (e.target.id === "presetSel" && e.target.value){ a.keys = e.target.value.split("+"); changed(); }
+  const t = e.target, st = t.dataset.i != null && a.steps ? a.steps[+t.dataset.i] : null;
+  if (st){
+    if (t.classList.contains("mpreset") && t.value) st.keys = t.value.split("+");
+    if (t.classList.contains("mclick")){ st.double = t.value.startsWith("double-"); st.button = t.value.replace("double-", ""); }
+    if (t.classList.contains("mscroll")) st.dir = t.value;
+    changed(); return;
+  }
+  if (e.target.id === "mainKey"){ a.keys = orderKeys([...(a.keys || []).filter(k => MODS.includes(k)), ...(e.target.value ? [e.target.value] : [])]); changed(); }
+});
+$("#editor").addEventListener("input", e => {
+  const t = e.target, a = prof().buttons[selected];
+  if (CTRL[selected].stick || t.dataset.i == null || !a.steps) return;
+  const st = a.steps[+t.dataset.i];
+  if (t.classList.contains("mtext")) st.text = t.value.slice(0, 500);
+  if (t.classList.contains("mwait")) st.ms = Math.max(0, Math.min(10000, +t.value || 0));
+  if (t.classList.contains("mnotch")) st.notches = Math.max(1, Math.min(20, Math.round(+t.value || 1)));
+  renderMapList(); scheduleSave();
+});
+function orderKeys(keys){ return [...MODS.filter(m => keys.includes(m)), ...keys.filter(k => !MODS.includes(k))]; }
+function startRecording(step){ recording = true; recStep = step; recMods = new Set(); macroTarget().keys = []; renderEditor(); clearTimeout(startRecording._t); startRecording._t = setTimeout(stopRecording, 8000); }
+function stopRecording(){ if (!recording) return; recording = false; recStep = null; changed(); }
+window.addEventListener("keydown", e => {
+  if (!recording) return;
+  e.preventDefault(); e.stopPropagation();
+  const name = codeToName(e.code); if (!name) return;
+  const a = macroTarget();
+  if (MODS.includes(name)){ recMods.add(name); a.keys = orderKeys([...recMods]); renderEditor(); return; }
+  a.keys = orderKeys([...recMods, name]); stopRecording();
+}, true);
+let hkRecording = false;
+window.addEventListener("keydown", e => {
+  if (!hkRecording) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape"){ hkRecording = false; renderSettings(); return; }
+  const name = codeToName(e.code); if (!name || MODS.includes(name)) return;
+  const mods = [e.ctrlKey && "CTRL", e.altKey && "ALT", e.shiftKey && "SHIFT", e.metaKey && "WIN"].filter(Boolean);
+  if (!mods.length){ toast("Add Ctrl, Alt, Shift or Win so it doesn't clash with typing"); return; }
+  cfg.settings.hotkey = [...mods, name].join("+"); hkRecording = false; changed();
+}, true);
+window.addEventListener("keyup", e => { if (recording && MODS.includes(codeToName(e.code)) && recMods.size) stopRecording(); }, true);
+
+async function setListening(on){
+  listening = on; $("#listenBanner").classList.toggle("on", on);
+  clearTimeout(listenTimer); if (on) listenTimer = setTimeout(() => setListening(false), 8000);
+  try { await api("/api/listen", {on}); } catch {}
+}
+$("#identifyBtn").addEventListener("click", () => setListening(true));
+$("#listenCancel").addEventListener("click", () => setListening(false));
+
+/* ================= tune page ================= */
+function curveSvg(kind){
+  return `<svg class="curve" viewBox="0 0 250 132" data-curve="${kind}" aria-hidden="true">
+    <rect class="curve-bg" x="28" y="8" width="214" height="100" rx="6"/><path class="curve-grid" d="M81.5 8v100M135 8v100M188.5 8v100M28 33h214M28 58h214M28 83h214"/>
+    <path class="curve-lin" d="M28 108 L242 8"/><path class="curve-line" d=""/><circle class="curve-dot" r="5" cx="28" cy="108"/>
+    <text class="curve-lbl" x="135" y="126">Stick push</text><text class="curve-lbl" x="14" y="58" transform="rotate(-90 14 58)">Output</text></svg>`;
+}
+function renderTune(){
+  $("#tune").innerHTML = `
+    <div class="card"><div class="card-h"><div><h3>Cursor</h3><p>How the pointer responds to the stick set to Cursor</p></div></div>
+      ${curveSvg("pointer")}
+      ${slider("p.pointer.speed","Top speed",200,5000,50,F.px,"Cursor speed with the stick pushed all the way")}
+      ${slider("p.pointer.curve","Response curve",1,4,0.1,F.pow,"Higher means finer control near the center and faster at the edge")}
+      ${slider("p.pointer.accel","Edge boost",1,3,0.05,F.x,"Extra speed when the stick is held at the edge")}
+      ${slider("p.pointer.accelRamp","Boost ramp time",0.1,2,0.05,F.sec)}
+      ${slider("p.pointer.precision","Precision speed",0.05,0.9,0.01,F.pct,"Cursor speed while a Precision button is held")}
+      ${slider("p.pointer.turbo","Turbo multiplier",1.2,5,0.1,F.x,"Cursor speed while a Turbo button is held")}</div>
+    <div class="card"><div class="card-h"><div><h3>Scrolling</h3><p>For the stick set to Scroll and for scroll buttons</p></div></div>
+      ${curveSvg("scroll")}
+      ${slider("p.scroll.speed","Scroll speed",2,60,1,F.nps,"Wheel notches per second at full push")}
+      ${slider("p.scroll.curve","Response curve",1,4,0.1,F.pow)}
+      ${sw("p.scroll.smooth","Smooth scrolling","Sends small wheel steps for fluid movement")}
+      ${sw("p.scroll.horizontal","Horizontal scrolling","Push sideways to scroll left and right")}
+      ${sw("p.scroll.invertY","Natural scrolling","Push up to move content up, like a touchpad")}
+      ${sw("p.scroll.invertX","Invert horizontal scroll")}</div>
+    ${stickCard("leftStick","Left stick")}
+    ${stickCard("rightStick","Right stick")}
+    <div class="card"><div class="card-h"><div><h3>Triggers</h3><p>How far to pull LT and RT before they count as pressed</p></div></div>
+      <div class="trig-lbl"><span>LT</span><span data-tv="lt">0%</span></div><div class="trig-bar" data-trig="lt"><i></i><em></em></div>
+      <div class="trig-lbl"><span>RT</span><span data-tv="rt">0%</span></div><div class="trig-bar" data-trig="rt"><i></i><em></em></div>
+      ${slider("p.triggerThreshold","Press point",0.05,0.95,0.01,F.pct)}</div>`;
+}
+function stickVec(x, y, sc){
+  if (sc.invertX) x = -x; if (sc.invertY) y = -y;
+  const mag = Math.hypot(x, y), dz = sc.deadzone, outer = Math.max(dz + 0.05, sc.outer);
+  if (mag <= dz || !mag) return {m:0};
+  return {m:Math.min(1, (mag - dz) / (outer - dz))};
+}
+const rawStick = key => key === "leftStick" ? [frame.lx || 0, frame.ly || 0] : [frame.rx || 0, frame.ry || 0];
+function updateLiveWidgets(){
+  if (!cfg) return;
+  const p = prof();
+  for (const sv of $$("svg[data-viz]")){
+    const key = sv.dataset.viz, sc = p[key], [x, y] = rawStick(key), v = stickVec(x, y, sc);
+    sv.querySelector(".viz-dz").setAttribute("r", sc.deadzone * 100); sv.querySelector(".viz-outer").setAttribute("r", sc.outer * 100);
+    const dot = sv.querySelector(".viz-dot"), vec = sv.querySelector(".viz-vec");
+    dot.setAttribute("cx", x * 100); dot.setAttribute("cy", -y * 100); vec.setAttribute("x2", x * 100); vec.setAttribute("y2", -y * 100);
+    dot.classList.toggle("on", v.m > 0); vec.classList.toggle("on", v.m > 0);
+    const rd = $(`[data-read="${key}"]`);
+    if (rd) rd.innerHTML = `<span>Raw <b>${Math.round(Math.min(1, Math.hypot(x, y)) * 100)}%</b></span><span>Output <b>${Math.round(v.m * 100)}%</b></span>`;
+  }
+  for (const sv of $$("svg[data-curve]")){
+    const kind = sv.dataset.curve, c = kind === "pointer" ? p.pointer.curve : p.scroll.curve;
+    let d = ""; for (let i = 0; i <= 40; i++){ const t = i / 40; d += (i ? "L" : "M") + (28 + 214 * t).toFixed(1) + " " + (108 - 100 * Math.pow(t, c)).toFixed(1); }
+    sv.querySelector(".curve-line").setAttribute("d", d);
+    const key = ["leftStick","rightStick"].find(k => p[k].mode === (kind === "pointer" ? "cursor" : "scroll"));
+    const m = key ? stickVec(...rawStick(key), p[key]).m : 0, dot = sv.querySelector(".curve-dot");
+    dot.setAttribute("cx", 28 + 214 * m); dot.setAttribute("cy", 108 - 100 * Math.pow(m, c));
+  }
+  for (const bar of $$("[data-trig]")){
+    const v = frame[bar.dataset.trig] || 0;
+    bar.querySelector("i").style.width = v * 100 + "%"; bar.querySelector("em").style.left = `calc(${p.triggerThreshold * 100}% - 1px)`;
+    bar.classList.toggle("over", v >= p.triggerThreshold); $(`[data-tv="${bar.dataset.trig}"]`).textContent = Math.round(v * 100) + "%";
+  }
+}
+
+/* ================= profiles ================= */
+function uniqueName(base){ let n = base.trim().slice(0, 40) || "Profile", i = 2, name = n; while (cfg.profiles[name]) name = `${n} ${i++}`; return name; }
+function renderProfiles(){
+  const names = Object.keys(cfg.profiles);
+  $("#profiles").innerHTML = `
+    <div class="card"><div class="card-h"><div><h3>Your profiles</h3><p>Each profile has its own mapping and movement settings. Map a button to Next profile to switch from the controller.</p></div></div>
+      ${names.map(n => {
+        const active = n === cfg.activeProfile, en = esc(n);
+        if (renaming === n) return `<div class="prof-row active"><input type="text" id="renameInput" data-fid="rename" value="${en}" maxlength="40" aria-label="New name"><button class="btn sm primary" data-act="rename-save">Save</button><button class="btn sm ghost" data-act="rename-cancel">Cancel</button></div>`;
+        return `<div class="prof-row ${active ? "active" : ""}" data-name="${en}"><span class="name" title="${en}">${en}</span>
+          ${active ? `<span class="tag">Active</span>` : `<button class="btn sm" data-act="use">Use</button>`}
+          <button class="icon-sm" data-act="rename" title="Rename" aria-label="Rename ${en}">${icon("edit")}</button>
+          <button class="icon-sm" data-act="dup" title="Duplicate" aria-label="Duplicate ${en}">${icon("copy")}</button>
+          <button class="icon-sm" data-act="export" title="Export to file" aria-label="Export ${en}">${icon("download")}</button>
+          ${names.length > 1 ? (pendingDelete === n ? `<button class="icon-sm confirm" data-act="del">Delete?</button>` : `<button class="icon-sm" data-act="del" title="Delete" aria-label="Delete ${en}">${icon("trash")}</button>`) : ""}</div>`;
+      }).join("")}</div>
+    <div class="card"><div class="card-h"><div><h3>New profile</h3><p>Starts from the default layout</p></div></div>
+      <div class="row"><input type="text" id="newName" data-fid="newname" placeholder="e.g. Browsing, Media, Presentations" maxlength="40" aria-label="New profile name" style="flex:1;min-width:0">
+      <button class="btn primary" data-act="create">${icon("plus")}Create</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="import">${icon("upload")}Import from file</button><input type="file" id="importFile" accept=".json,application/json" hidden></div></div>
+    <div class="card"><div class="card-h"><div><h3>Reset “${esc(cfg.activeProfile)}”</h3><p>Restore every mapping and setting in the active profile to the defaults</p></div></div>
+      <button class="btn danger" data-act="reset">${icon("reset")}${confirmReset ? "Click again to reset" : "Reset profile"}</button></div>`;
+}
+$("#profiles").addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const act = b.dataset.act, row = b.closest("[data-name]"), name = row ? row.dataset.name : null;
+  if (act !== "del") pendingDelete = null;
+  if (act !== "reset") confirmReset = false;
+  if (act === "use"){ cfg.activeProfile = name; changed(); renderProfileSelect(); toast(`Using “${name}”`); }
+  else if (act === "rename"){ renaming = name; renderPage(); $("#renameInput").focus(); $("#renameInput").select(); }
+  else if (act === "rename-cancel"){ renaming = null; renderPage(); }
+  else if (act === "rename-save") saveRename();
+  else if (act === "dup"){ const n = uniqueName(name + " copy"); cfg.profiles[n] = structuredClone(cfg.profiles[name]); changed(); renderProfileSelect(); toast(`Created “${n}”`); }
+  else if (act === "export"){
+    const blob = new Blob([JSON.stringify({xconProfile:1, name, profile:cfg.profiles[name]}, null, 2)], {type:"application/json"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name.replace(/[^\w\- ]+/g, "_") + ".xcon.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } else if (act === "del"){
+    if (pendingDelete !== name){ pendingDelete = name; renderPage(); setTimeout(() => { if (pendingDelete === name){ pendingDelete = null; if (page === "profiles") renderPage(); } }, 3500); return; }
+    delete cfg.profiles[name]; pendingDelete = null;
+    if (cfg.activeProfile === name) cfg.activeProfile = Object.keys(cfg.profiles)[0];
+    changed(); renderProfileSelect(); toast(`Deleted “${name}”`);
+  } else if (act === "create"){
+    const n = uniqueName($("#newName").value || "New profile");
+    cfg.profiles[n] = structuredClone(defaults); cfg.activeProfile = n; changed(); renderProfileSelect(); toast(`Created and switched to “${n}”`);
+  } else if (act === "import") $("#importFile").click();
+  else if (act === "reset"){
+    if (!confirmReset){ confirmReset = true; renderPage(); setTimeout(() => { confirmReset = false; if (page === "profiles") renderPage(); }, 3500); return; }
+    confirmReset = false; cfg.profiles[cfg.activeProfile] = structuredClone(defaults); changed(); toast("Profile reset to defaults");
+  }
+});
+$("#profiles").addEventListener("keydown", e => {
+  if (e.target.id === "renameInput"){ if (e.key === "Enter") saveRename(); if (e.key === "Escape"){ renaming = null; renderPage(); } }
+  if (e.target.id === "newName" && e.key === "Enter") $('[data-act="create"]').click();
+});
+$("#profiles").addEventListener("change", async e => {
+  if (e.target.id !== "importFile" || !e.target.files[0]) return;
+  try {
+    const data = JSON.parse(await e.target.files[0].text()), p = data.profile || data;
+    if (!p || typeof p !== "object" || !p.buttons) throw new Error("not a profile");
+    const n = uniqueName(data.name || e.target.files[0].name.replace(/\..*$/, ""));
+    cfg.profiles[n] = p; changed(); renderProfileSelect(); toast(`Imported “${n}”`);
+  } catch { toast("That file isn't a XCon profile"); }
+});
+function saveRename(){
+  const v = $("#renameInput").value.trim().slice(0, 40), old = renaming; renaming = null;
+  if (v && v !== old){
+    const n = cfg.profiles[v] ? uniqueName(v) : v;
+    cfg.profiles = Object.fromEntries(Object.entries(cfg.profiles).map(([k, p]) => [k === old ? n : k, p]));
+    if (cfg.activeProfile === old) cfg.activeProfile = n;
+    changed(); renderProfileSelect();
+  } else renderPage();
+}
+function renderProfileSelect(){ $("#profileSelect").innerHTML = Object.keys(cfg.profiles).map(n => `<option ${n === cfg.activeProfile ? "selected" : ""}>${esc(n)}</option>`).join(""); }
+$("#profileSelect").addEventListener("change", e => { cfg.activeProfile = e.target.value; changed(); toast(`Using “${e.target.value}”`); });
+
+/* ================= settings ================= */
+function renderSettings(){
+  const s = cfg.settings, combo = (s.toggleCombo || []).join(",");
+  $("#settings").innerHTML = `
+    <div class="card"><div class="card-h"><div><h3>PC control</h3><p>Switch the controller between driving Windows and normal gaming</p></div></div>
+      ${sw("s.startEnabled","On when XCon starts")}
+      <span class="label">Toggle combo</span>
+      <select data-fid="combo" id="comboSel" style="width:100%" aria-label="Toggle combo">${COMBOS.map(([v, t]) => `<option value="${v}" ${v === combo ? "selected" : ""}>${t}</option>`).join("")}</select>
+      ${slider("s.toggleHoldMs","Hold for",200,2000,50,F.ms,"How long to hold the combo before PC control switches")}
+      <span class="label">Keyboard shortcut</span>
+      <div class="row"><div class="keycaps hk ${hkRecording ? "recording" : ""}" id="hkCaps">${hkRecording ? `<span class="empty">Press a combination with Ctrl, Alt, Shift or Win…</span>` : (s.hotkey ? s.hotkey.split("+").map(k => `<span class="keycap">${esc(keyLabel(k))}</span>`).join(`<span class="plus">+</span>`) : `<span class="empty">Off</span>`)}</div>
+        <button class="btn rec-btn ${hkRecording ? "on" : ""}" id="hkRec"><span class="rec-dot"></span>${hkRecording ? "Cancel" : "Change"}</button>
+        ${s.hotkey ? `<button class="btn ghost" id="hkOff">Turn off</button>` : `<button class="btn ghost" id="hkDefault">Use Ctrl + Alt + X</button>`}</div>
+      <p class="hint">${!s.hotkey ? "No keyboard shortcut. You can still use the tray icon or the controller combo." : meta.hotkeyOk === false ? `<span style="color:var(--warn)">Another app already uses this shortcut. Pick a different one.</span>` : "Works from any app, even when XCon is in the tray."}</p></div>
+    <div class="card"><div class="card-h"><div><h3>Controller</h3><p>PC control works with Xbox and other XInput controllers. The tester also shows PlayStation, Switch and other pads.</p></div></div>
+      <span class="label" style="margin-top:0">Use controller</span>
+      <select data-fid="slot" id="slotSel" style="width:100%" aria-label="Controller slot">${[["auto","First one connected"],["0","Player 1"],["1","Player 2"],["2","Player 3"],["3","Player 4"]].map(([v, t]) => `<option value="${v}" ${String(s.controllerSlot) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <div style="height:6px"></div>${sw("s.rumble","Vibration feedback","Short buzz when PC control turns on or off")}
+      <span class="label">Controller color in previews</span>
+      <div class="swatches" role="group" aria-label="Controller color">${Object.entries(THEMES).map(([k, t]) => `<button class="swatch" data-theme="${k}" aria-pressed="${(s.bodyColor || "carbon") === k}"><i style="background:linear-gradient(160deg,${t.f1},${t.f2})"></i>${t.label}</button>`).join("")}</div></div>
+    <div class="card"><div class="card-h"><div><h3>Cursor engine</h3><p>Advanced</p></div></div>
+      <span class="label" style="margin-top:0">Movement method</span>
+      ${seg([["absolute","Precise"],["relative","Game-friendly"]], s.moveMethod, "mm", "Movement method")}
+      <p class="hint">${s.moveMethod === "absolute" ? "Exact and unaffected by Windows pointer acceleration. Best for the desktop." : "Sends raw mouse motion. Use this if a game ignores the cursor."}</p>
+      <span class="label">Update rate</span>
+      ${seg([[60,"60 Hz"],[125,"125 Hz"],[250,"250 Hz"],[500,"500 Hz"]].map(([v, t]) => [String(v), t]), String(s.pollHz), "hz", "Update rate")}
+      <p class="hint">Higher is smoother but uses a little more CPU. 250 Hz suits most laptops. The tester always reads at 1000 Hz.</p></div>
+    <div class="card"><div class="card-h"><h3>App</h3></div>
+      <div class="sw-row" style="border-top:0"><label class="t" for="startupSw"><b>Launch at Windows sign-in</b><span>Runs quietly in the background, ready for PC control</span></label>
+        <input type="checkbox" role="switch" class="sw" id="startupSw" data-fid="startup" ${meta.startup ? "checked" : ""}></div>
+      <dl class="kv" style="margin-top:10px"><dt>Version</dt><dd>${esc(meta.version || "")}${meta.demo ? " · demo mode" : ""}</dd><dt>Settings file</dt><dd class="mono" style="font-size:12px">${esc(meta.configFile || "")}</dd></dl>
+      <div class="row" style="margin-top:14px"><button class="btn danger" id="quitBtn2">${icon("power")}Quit XCon</button></div></div>`;
+}
+$("#settings").addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id === "comboSel"){ cfg.settings.toggleCombo = t.value ? t.value.split(",") : []; changed(); }
+  if (t.id === "slotSel"){ cfg.settings.controllerSlot = t.value; changed(); }
+  if (t.id === "startupSw"){
+    try { const r = await api("/api/startup", {on:t.checked}); meta.startup = r.startup; toast(r.startup ? "Will launch at sign-in" : "Won't launch at sign-in"); }
+    catch { t.checked = !t.checked; toast("Couldn't change the startup setting"); }
+  }
+});
+$("#settings").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.mm){ cfg.settings.moveMethod = t.dataset.mm; changed(); }
+  if (t.dataset.hz){ cfg.settings.pollHz = +t.dataset.hz; changed(); }
+  if (t.dataset.theme){ cfg.settings.bodyColor = t.dataset.theme; changed(); }
+  if (t.id === "quitBtn2") quit();
+  if (t.id === "hkRec"){ hkRecording = !hkRecording; renderSettings(); }
+  if (t.id === "hkOff"){ cfg.settings.hotkey = ""; changed(); }
+  if (t.id === "hkDefault"){ cfg.settings.hotkey = "CTRL+ALT+X"; changed(); }
+});
+
+/* ================= header actions ================= */
+async function setMode(on){ setModeUI(on); try { await api("/api/enabled", {enabled:on}); } catch {} }
+$("#modeSwitch").addEventListener("click", () => setMode($("#modeSwitch").getAttribute("aria-checked") !== "true"));
+function setModeUI(on){
+  const hk = cfg && cfg.settings.hotkey;
+  $("#modeSwitch").title = "Let the controller drive the mouse, keyboard and sequences" + (hk ? ` (${hk.split("+").map(keyLabel).join(" + ")})` : ""); $("#modeSwitch").setAttribute("aria-checked", String(on)); $("#modeText").textContent = on ? "On" : "Off"; $("#mouseBanner").hidden = !on; $("#remapOff").hidden = on; }
+$("#quitBtn").addEventListener("click", quit);
+async function quit(){ try { await api("/api/quit", {}); } catch {} $("#stopped").classList.add("on"); setTimeout(() => window.close(), 600); }
+
+/* ================= live loop ================= */
+let lastConnKey = "";
+function onStream(s){
+  xi = s;
+  if ($("#modeSwitch").getAttribute("aria-checked") !== String(!!s.enabled)) setModeUI(!!s.enabled);
+  $("#modeSwitch").style.setProperty("--combo", s.comboProgress || 0);
+  if (cfg && s.profile && s.profile !== cfg.activeProfile && !saving && !loadConfig.busy){ loadConfig.busy = true; loadConfig().finally(() => loadConfig.busy = false); }
+}
+function tick(){
+  const pads = page === "test" ? browserPads() : [];
+  if (xi.connected){
+    frame = {connected:true, source:"xinput", buttons:new Set(xi.buttons || []), lx:xi.lx, ly:xi.ly, rx:xi.rx, ry:xi.ry, lt:xi.lt, rt:xi.rt, raw:xi.raw};
+  } else {
+    const gp = pads.find(p => !isXInputPad(p) && p.mapping === "standard");
+    frame = gp ? gpFrame(gp) : {connected:false, buttons:new Set()};
+  }
+  const key = frame.connected + "|" + frame.source + "|" + (frame.name || "") + "|" + xi.slot;
+  if (key !== lastConnKey){ lastConnKey = key; loadDevices(); }
+  if (page === "test"){ padTest.update(frame); padTest.tick(); updateTester(frame); renderOthers(pads); }
+  if (page === "map"){
+    padMap.update(frame); padMap.tick();
+    for (const id of BUTTON_IDS) $("#row-" + id)?.classList.toggle("pressed", frame.buttons.has(id));
+    for (const [id, x, y] of [["LS", frame.lx, frame.ly], ["RS", frame.rx, frame.ry]]) $("#row-" + id)?.classList.toggle("pressed", Math.hypot(x || 0, y || 0) > .3);
+    if (listening){
+      const fresh = [...frame.buttons].find(b => !prevPressed.has(b));
+      let stk = null; if (!fresh) for (const [id, x, y] of [["LS", frame.lx, frame.ly], ["RS", frame.rx, frame.ry]]) if (Math.hypot(x || 0, y || 0) > .7) stk = id;
+      if (fresh || stk){ setListening(false); select(fresh || stk); toast(`Selected ${CTRL[fresh || stk].name}`); }
+    }
+  }
+  if (page === "map" || page === "tune") updateLiveWidgets();
+  prevPressed = frame.buttons;
+  requestAnimationFrame(tick);
+}
+function connectStream(){
+  const es = new EventSource("/api/stream?t=" + encodeURIComponent(TOKEN));
+  es.onmessage = ev => onStream(JSON.parse(ev.data));
+  es.onerror = () => { xi = {}; };
+}
+async function loadConfig(){
+  const r = await api("/api/config");
+  cfg = r.config; defaults = r.defaults;
+  meta = {startup:r.startup, configFile:r.configFile, version:r.version, demo:r.demo, hotkeyOk:r.hotkeyOk};
+  renderProfileSelect(); applyTheme(); renderMapList(); renderPage(); renderHeader();
+}
+setInterval(() => { if (page === "test" && frame.connected && !renamingDevice) loadDevices(); }, 15000);
+const PAGES = ["test","map","tune","profiles","settings"];
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (PAGES.includes(h)) setPage(h); });
+loadConfig().then(() => { connectStream(); const h = location.hash.slice(1); setPage(PAGES.includes(h) ? h : "test"); requestAnimationFrame(tick); })
+  .catch(() => { $("#devTitle").textContent = "Couldn't reach XCon"; });
+</script>
+</body>
+</html>

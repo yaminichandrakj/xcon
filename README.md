@@ -1,0 +1,55 @@
+# XCon Utility
+
+Everything for your game controller on Windows, fully offline: test it, identify it, remap it, and use it to drive your PC with mouse, keyboard and sequences. No installs beyond Python 3.9+ (standard library only).
+
+
+## Running it
+Double-click **XCon.exe**. It needs no Python or install. XCon lives in the system tray:
+- Left-click the tray icon to open the window.
+- Right-click it for the menu: Open XCon, Controller tester, PC control (on/off), Start with Windows, Quit.
+- **Ctrl + Alt + X** switches PC control on or off from any app. You can change the shortcut in Settings. Holding View + Menu on the controller also works.
+- Closing the window keeps XCon running in the tray. Use Quit to stop it.
+
+Settings are saved in `xcon_config.json` next to the exe. The source is in `source/`. To run from source, use `pythonw source/xcon.py`.
+
+## Start
+Double-click **XCon** (the shortcut) or **Start XCon.cmd**. The app opens in its own window.
+Closing the window keeps PC control running; open XCon again to bring it back.
+Quit with the power button at the bottom of the left rail.
+
+Want to try it without a controller? Run `python xcon.py --demo`. It simulates a controller and sends no real input.
+
+## Sections
+- **Test**: a live 3D view of your controller plus everything a tester should show at a glance: exact model, report and polling rate, stick drift and circularity, trigger travel, all 17 buttons with hold times, both vibration motors (the 3D pad shakes too) and raw values.
+- **Remap**: click any control on the 3D pad and give it a mouse button, a keyboard shortcut, a **sequence**, scrolling, cursor speed or a system command.
+- **Tuning**: cursor and scroll curves, deadzones and trigger press points, with live previews.
+- **Profiles** and **Settings**.
+
+## PC control
+Turn it on with the switch at the top right, or hold **View + Menu** on the controller. While it's on, the controller drives Windows with the mappings from Remap. Turn it off for gaming.
+
+| Control | Default |
+|---|---|
+| Left stick | Move cursor |
+| Right stick | Scroll (vertical and horizontal) |
+| A / B / X | Left / right / middle click (hold A to drag) |
+| Y | On-screen keyboard |
+| LB / RB | Back / Forward |
+| LT / RT (hold) | Precision (slow) / Turbo (fast) cursor |
+| D-pad | Arrow keys (repeat while held) |
+| View / Menu | Task view / Start menu |
+| L3 / R3 | Esc / Play-Pause |
+
+## Sequences
+In Remap, choose **Sequence** for any button and add steps: shortcuts (type them or record them), text to type (any language and emoji), clicks, scrolling and pauses. A sequence can run once per press or repeat while the button is held. It can have up to 64 steps.
+
+## How identification works
+Many third-party pads reuse Microsoft's Xbox 360 IDs (045E:028E), so Windows just calls them "Xbox 360 Controller". XCon reads the USB string descriptors directly from the USB hub, where most brands put their real name (for example "EvoFox Elite X2 Pro"). It also checks Windows device names and a built-in table of known IDs. You can rename any pad with the pencil button.
+
+## Notes
+- PC control and sequences work with Xbox and other XInput controllers (wired, Bluetooth or dongle). The tester also shows PlayStation, Switch and other pads while the XCon window is focused.
+- Settings are saved in `xcon_config.json` next to the app. Settings from earlier versions are picked up automatically.
+- Windows doesn't allow ordinary apps to send input to windows running as administrator (Task Manager, installers). To control those, run XCon as administrator.
+
+## Building the exe
+Install Python 3.10 or newer and run `pip install pyinstaller`, then run `build.cmd`. It writes `XCon.exe` next to it.

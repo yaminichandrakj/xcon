@@ -1,0 +1,9 @@
+# Built app and packages (published as GitHub release downloads instead)
+XCon.exe
+*.zip
+build/
+dist/
+*.spec
+# Personal settings, created on first run
+*_config.json
+__pycache__/

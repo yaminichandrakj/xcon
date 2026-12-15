@@ -1,0 +1,19 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- XCon logo, designed in Figma ("XCon logo" file, "XCon logo – final") -->
+<path d="M392 16H120C62.5624 16 16 62.5624 16 120V392C16 449.438 62.5624 496 120 496H392C449.438 496 496 449.438 496 392V120C496 62.5624 449.438 16 392 16Z" fill="url(#bg)"/>
+<path d="M158 158L354 354" stroke-width="76" stroke-linecap="round" stroke="white"/>
+<path d="M354 158L158 354" stroke-width="76" stroke-linecap="round" stroke="white"/>
+<circle cx="158" cy="158" r="27" fill="url(#g)"/>
+<circle cx="354" cy="158" r="27" fill="url(#r)"/>
+<circle cx="158" cy="354" r="27" fill="url(#b)"/>
+<circle cx="354" cy="354" r="27" fill="url(#y)"/>
+<circle cx="256" cy="256" r="27" fill="white" stroke-width="7" stroke="#705DE4"/>
+<circle cx="256" cy="256" r="12" fill="#705DE4"/>
+<defs>
+<linearGradient id="bg" x1="16" y1="16" x2="496" y2="496" gradientUnits="userSpaceOnUse"><stop stop-color="#9D8FFF"/><stop offset="1" stop-color="#3F2BC9"/></linearGradient>
+<linearGradient id="g" x1="131" y1="131" x2="147.2" y2="185" gradientUnits="userSpaceOnUse"><stop stop-color="#A7F8AF"/><stop offset="0.45" stop-color="#40D568"/><stop offset="1" stop-color="#1BA84A"/></linearGradient>
+<linearGradient id="r" x1="327" y1="131" x2="343.2" y2="185" gradientUnits="userSpaceOnUse"><stop stop-color="#FFB0AE"/><stop offset="0.45" stop-color="#FF565D"/><stop offset="1" stop-color="#DA2947"/></linearGradient>
+<linearGradient id="b" x1="131" y1="327" x2="147.2" y2="381" gradientUnits="userSpaceOnUse"><stop stop-color="#A6E5FF"/><stop offset="0.45" stop-color="#43AAFF"/><stop offset="1" stop-color="#2474DC"/></linearGradient>
+<linearGradient id="y" x1="327" y1="327" x2="343.2" y2="381" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF5AE"/><stop offset="0.45" stop-color="#FFDC48"/><stop offset="1" stop-color="#F4B727"/></linearGradient>
+</defs>
+</svg>
