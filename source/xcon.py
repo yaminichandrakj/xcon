@@ -37,7 +37,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.4.0"
+VERSION = "4.5.0"
 REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
@@ -117,6 +117,8 @@ DEFAULT_CONFIG = {
         "toggleHoldMs": 600,
         "rumble": True,
         "controllerSlot": "auto",
+        "pauseInGames": True,       # PC control steps aside while a full-screen game is in front
+        "keyboardStyle": "xcon",    # "xcon" (own keyboard) or "windows" (Windows touch keyboard)
         "slotProfiles": {},         # player slot -> profile name, for controllers with their own
         "moveMethod": "absolute",
         "pollHz": 250,
@@ -676,12 +678,39 @@ def keyboard_auto_open(engine, kb):
         tf = textfocus.TextFocus()
     except Exception as e:
         print("text box detection unavailable:", e, file=sys.stderr)
-        return
-    watching = False
+        tf = None
+    try:
+        import screenstate
+        ss = screenstate.ScreenState()
+    except Exception as e:
+        print("screen state unavailable:", e, file=sys.stderr)
+        ss = None
+    watching, pending = False, 0
     while engine.running:
         time.sleep(0.25)
         s = engine.cfg["settings"]
         kb.hide_on_real_input = bool(s.get("keyboardAutoHide", True))
+        if ss is not None:
+            try:
+                engine.os_kb = ss.touch_keyboard_visible()
+                engine.set_game(bool(s.get("pauseInGames", True)) and ss.fullscreen_app())
+            except Exception:
+                pass
+        if engine.os_kb or engine.game_active:
+            pending = 0
+            if kb.visible:
+                kb.hide()
+            continue
+        if pending:     # a text box got focus a moment ago and Windows didn't open its own keyboard
+            pending = 0
+            if not kb.visible:
+                if s.get("keyboardStyle") == "windows":
+                    engine.toggle_keyboard()
+                else:
+                    kb.show(auto=True)
+            continue
+        if tf is None:
+            continue
         now = _tick()
         since_pad = (now - engine.last_pad_tick) & 0xFFFFFFFF
         # Windows' last-input time includes real keyboard/mouse but not the controller; XCon's
@@ -704,7 +733,7 @@ def keyboard_auto_open(engine, kb):
         if not changed:
             continue
         if text and not kb.visible and pad_was_last and s.get("autoKeyboard", True):
-            kb.show(auto=True)
+            pending = 1         # open on the next check, unless Windows opens its keyboard first
         elif not text and kb.visible and kb.auto:
             kb.hide()
 
@@ -790,6 +819,9 @@ class Engine(threading.Thread):
         self.slot_prev = {}         # last buttons seen on every controller, to spot who is in use
         self.want_slot = None       # a controller picked in the UI
         self.pads = []              # slots of every connected controller
+        self.game_active = False    # a full-screen game/app is in front
+        self.auto_paused = False    # PC control was turned off by XCon for that game
+        self.os_kb = False          # Windows' touch keyboard is showing
         self.battery = None
         self._next_batt = 0.0
         self.snapshot = {}
@@ -816,8 +848,10 @@ class Engine(threading.Thread):
     def profile(self):
         return self.cfg["profiles"][self.profile_name()]
 
-    def set_enabled(self, on, feedback=True):
+    def set_enabled(self, on, feedback=True, auto=False):
         on = bool(on)
+        if not auto:
+            self.auto_paused = False      # the user decided: don't undo it when the game closes
         if on == self.enabled:
             return
         self.enabled = on
@@ -831,6 +865,39 @@ class Engine(threading.Thread):
                 threading.Timer(0.16, lambda: self.pad.rumble(0.45, 0.09)).start()
             else:
                 self.pad.rumble(0.3, 0.22)
+
+    def set_game(self, active):
+        """Step aside while a full-screen game is in front, and come back when it leaves.
+        Turning PC control on by hand during the game is respected."""
+        if active == self.game_active:
+            return
+        self.game_active = active
+        if active:
+            if self.enabled:
+                self.set_enabled(False, feedback=False, auto=True)
+                self.auto_paused = True
+                if self.kb is not None and self.kb.visible:
+                    self.kb.hide()
+        elif self.auto_paused:
+            self.set_enabled(True, feedback=False, auto=True)
+            self.auto_paused = False
+
+    def toggle_keyboard(self):
+        """The keyboard button: XCon's keyboard, or Windows' touch keyboard if that's the
+        chosen style or it is already showing."""
+        if self.os_kb or self.cfg["settings"].get("keyboardStyle") == "windows" or self.kb is None:
+            def run():
+                try:
+                    import screenstate
+                    screenstate._ole.CoInitialize(None)
+                    if screenstate.ScreenState.toggle_touch_keyboard():
+                        return
+                except Exception:
+                    pass
+                toggle_onscreen_keyboard()
+            threading.Thread(target=run, daemon=True).start()
+        else:
+            self.kb.toggle()
 
     def _release_everything(self):
         for bid in list(self.active):
@@ -868,12 +935,9 @@ class Engine(threading.Thread):
             if cmd == "toggle":
                 self.set_enabled(not self.enabled)
             elif cmd == "osk":
-                if self.kb is not None:
-                    self.active.pop(bid, None)
-                    self._release_everything()   # let go of held clicks/keys before typing
-                    self.kb.toggle()
-                else:
-                    threading.Thread(target=toggle_onscreen_keyboard, daemon=True).start()
+                self.active.pop(bid, None)
+                self._release_everything()   # let go of held clicks/keys before typing
+                self.toggle_keyboard()
             elif cmd == "profile_next":
                 self._cycle_profile()
 
@@ -1045,6 +1109,18 @@ class Engine(threading.Thread):
             self.last_pad_tick = _tick()
 
         if now < self.suspended_until:  # UI is listening for a button: no output
+            self._publish(st, buttons)
+            return
+
+        # Windows' touch keyboard is up: it reads the controller itself, so send nothing
+        # (no clicks landing behind it). The keyboard button still closes it.
+        if self.os_kb:
+            if self.kb is not None and self.kb.visible:
+                self.kb.hide()
+            if self.enabled and any(prof["buttons"].get(b, {}).get("command") == "osk" for b in pressed):
+                self.toggle_keyboard()
+            self._release_everything()
+            self.combo_t0 = None
             self._publish(st, buttons)
             return
 
@@ -1231,6 +1307,8 @@ class Engine(threading.Thread):
             "pads": list(self.pads),
             "battery": self.battery if st is not None else None,
             "enabled": self.enabled,
+            "gamePaused": self.auto_paused,
+            "osKeyboard": self.os_kb,
             "profile": self.profile_name(),
             "mainProfile": self.cfg["activeProfile"],
             "listening": time.perf_counter() < self.suspended_until,

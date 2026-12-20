@@ -1717,6 +1717,9 @@ function renderSettings(){
       ${sw("s.startEnabled","On when XCon starts")}
       ${sw("s.autoKeyboard","Open the keyboard for text boxes","When you select a text box with the controller, the XCon keyboard opens. Works in most apps")}
       ${sw("s.keyboardAutoHide","Hide the keyboard when you type or click","Using your real keyboard or mouse closes it")}
+      ${sw("s.pauseInGames","Pause in full-screen games","Turns PC control off while a full-screen game or app is in front, so the game gets the controller to itself. It comes back when you leave the game.")}
+      <span class="label">Keyboard</span>
+      ${seg([["xcon","XCon keyboard"],["windows","Windows touch keyboard"]], s.keyboardStyle || "xcon", "kbstyle", "Keyboard style")}
       <span class="label">Toggle combo</span>
       <select data-fid="combo" id="comboSel" style="width:100%" aria-label="Toggle combo">${COMBOS.map(([v, t]) => `<option value="${v}" ${v === combo ? "selected" : ""}>${t}</option>`).join("")}</select>
       ${slider("s.toggleHoldMs","Hold for",200,2000,50,F.ms,"How long to hold the combo before PC control switches")}
@@ -1768,6 +1771,7 @@ $("#settings").addEventListener("click", e => {
   if (e.target.closest("#repoLink")){ e.preventDefault(); api("/api/repo", {}).catch(() => {}); return; }
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.mm){ cfg.settings.moveMethod = t.dataset.mm; changed(); }
+  if (t.dataset.kbstyle){ cfg.settings.keyboardStyle = t.dataset.kbstyle; changed(); renderSettings(); }
   if (t.dataset.hz){ cfg.settings.pollHz = +t.dataset.hz; changed(); }
   if (t.dataset.theme){ cfg.settings.bodyColor = t.dataset.theme; changed(); }
   if (t.id === "quitBtn2") quit();
@@ -1781,7 +1785,7 @@ async function setMode(on){ setModeUI(on); try { await api("/api/enabled", {enab
 $("#modeSwitch").addEventListener("click", () => setMode($("#modeSwitch").getAttribute("aria-checked") !== "true"));
 function setModeUI(on){
   const hk = cfg && cfg.settings.hotkey;
-  $("#modeSwitch").title = "Let the controller drive the mouse, keyboard and sequences" + (hk ? ` (${hk.split("+").map(keyLabel).join(" + ")})` : ""); $("#modeSwitch").setAttribute("aria-checked", String(on)); $("#modeText").textContent = on ? "On" : "Off"; $("#mouseBanner").hidden = !on; $("#remapOff").hidden = on; }
+  $("#modeSwitch").title = "Let the controller drive the mouse, keyboard and sequences" + (hk ? ` (${hk.split("+").map(keyLabel).join(" + ")})` : ""); $("#modeSwitch").setAttribute("aria-checked", String(on)); $("#modeText").textContent = on ? "On" : (xi.gamePaused ? "Paused for game" : "Off"); $("#mouseBanner").hidden = !on; $("#remapOff").hidden = on; }
 $("#quitBtn").addEventListener("click", quit);
 async function quit(){ try { await api("/api/quit", {}); } catch {} $("#stopped").classList.add("on"); setTimeout(() => window.close(), 600); }
 
@@ -1791,7 +1795,7 @@ function onStream(s){
   const slotChanged = cfg && xi && s.slot !== xi.slot;
   xi = s;
   if (slotChanged){ renderProfileSelect(); renderPadSwitch(); if (page === "map" || page === "tune") renderPage(); }
-  if ($("#modeSwitch").getAttribute("aria-checked") !== String(!!s.enabled)) setModeUI(!!s.enabled);
+  if ($("#modeSwitch").getAttribute("aria-checked") !== String(!!s.enabled) || setModeUI.game !== !!s.gamePaused){ setModeUI.game = !!s.gamePaused; setModeUI(!!s.enabled); }
   $("#modeSwitch").style.setProperty("--combo", s.comboProgress || 0);
   if (cfg && s.mainProfile && (s.mainProfile !== cfg.activeProfile || s.profile !== effProfile()) && !saving && !loadConfig.busy){ loadConfig.busy = true; loadConfig().finally(() => loadConfig.busy = false); }
 }

@@ -57,6 +57,10 @@ D-pad or left stick to move, **A** type, **B** delete, **X** space, **Y** close,
 It also **opens by itself** when you select a text box with the controller (works in most apps, including Edge, Chrome, Notepad, Office and File Explorer) and **hides itself** when you type or click with your real keyboard or mouse. Both can be turned off in Settings.
 Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: Windows protects it and ignores simulated clicks, which is why XCon has its own.
 
+## Games and keyboards
+- **Pause in full-screen games** (on by default): while a full-screen game or app is in front, PC control switches off so the game gets the controller to itself, then comes back when you leave. Turn it back on by hand during a game and XCon leaves it on.
+- **Windows' touch keyboard**: when Windows opens its own keyboard for a text box, XCon keeps its keyboard closed and stops sending clicks, so the two don't clash. In Settings you can choose which keyboard the keyboard button opens.
+
 ## Multiple controllers
 - Connect up to 4 XInput controllers. The tester shows a chip for each one (name and connection type); click a chip to view that controller.
 - **Any controller can drive the PC**: press a button on one and it takes over the mouse and keyboard. Or pin one player in Settings.
