@@ -26,6 +26,8 @@ import subprocess
 import sys
 import threading
 import time
+import re
+import urllib.request
 import webbrowser
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,7 +39,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.6.0"
+VERSION = "4.7.0"
 REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
@@ -117,6 +119,8 @@ DEFAULT_CONFIG = {
         "toggleHoldMs": 600,
         "rumble": True,
         "controllerSlot": "auto",
+        "uiTheme": "windows",       # windows (follows light/dark), win-dark, win-light, xcon
+        "checkUpdates": True,
         "pauseInGames": True,       # PC control steps aside while a full-screen game is in front
         "keyboardStyle": "xcon",    # "xcon" (own keyboard) or "windows" (Windows touch keyboard)
         "slotProfiles": {},         # player slot -> profile name, for controllers with their own
@@ -1406,6 +1410,8 @@ class App:
         self.cfg_lock = threading.Lock()
         self.server = None
         self.tray = None
+        self.update = None          # newer release found on GitHub, if any
+        self.updater = None
         engine.on_profile_change = self._profile_changed_by_pad
 
     def devices(self):
@@ -1461,6 +1467,11 @@ class App:
         cfg = normalize_config(new)
         with self.cfg_lock:
             old_hotkey = self.cfg["settings"].get("hotkey")
+            for k in ("window", "updateSeen"):   # kept by XCon itself, not by the page
+                if k in self.cfg["settings"]:
+                    cfg["settings"][k] = self.cfg["settings"][k]
+                else:
+                    cfg["settings"].pop(k, None)
             self.cfg = cfg
             save_config(cfg)
         self.engine.set_config(cfg)
@@ -1547,7 +1558,8 @@ def make_handler(app):
                     self._json({"config": app.cfg, "defaults": DEFAULT_PROFILE,
                                 "startup": get_startup(),
                                 "configFile": SETTINGS_WHERE, "version": VERSION,
-                                "demo": app.demo, "hotkeyOk": app.hotkey_status()})
+                                "demo": app.demo, "hotkeyOk": app.hotkey_status(),
+                                "accent": accent_palette(), "update": app.update})
             elif url.path == "/api/devices":
                 self._json(app.devices())
             elif url.path == "/api/stream":
@@ -1597,6 +1609,20 @@ def make_handler(app):
                 secs = min(3.0, max(0.05, float(body.get("seconds", 0.25))))
                 app.engine.pad.rumble(left, secs, right)
                 self._json({"ok": True})
+            elif path == "/api/update/check":
+                if app.updater is None:
+                    self._json({"update": None, "error": "Update checks are off in demo mode"})
+                else:
+                    self._json(app.updater.check())
+            elif path == "/api/update/install":
+                self._json({"ok": bool(app.updater and app.updater.install())})
+            elif path == "/api/update/status":
+                self._json({"state": app.updater.state if app.updater else {"phase": "idle"},
+                            "update": app.update})
+            elif path == "/api/update/page":    # only ever a release page of XCon's own repo
+                if app.update and app.update["page"].startswith(RELEASE_PAGE_PREFIX):
+                    webbrowser.open(app.update["page"])
+                self._json({"ok": True})
             elif path == "/api/repo":   # opens only XCon's own page, in the default browser
                 webbrowser.open(REPO_URL)
                 self._json({"ok": True})
@@ -1639,8 +1665,193 @@ def shutdown(app):
         app.tray.stop()
 
 
+# --------------------------------------------------------------------------
+# Updates: GitHub releases
+# --------------------------------------------------------------------------
+
+RELEASES_API = "https://api.github.com/repos/yaminichandrakj/xcon/releases/latest"
+RELEASE_PAGE_PREFIX = REPO_URL + "/releases/"
+DOWNLOAD_PREFIX = REPO_URL + "/releases/download/"
+
+
+def _version_tuple(text):
+    return tuple(int(n) for n in re.findall(r"\d+", str(text))[:4])
+
+
+class Updater(threading.Thread):
+    """Checks GitHub for a newer XCon now and then, tells you once per version (tray
+    notification + a banner in the window), and can download and swap in the new exe."""
+    EVERY = 6 * 3600
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app = app
+        self.state = {"phase": "idle"}      # idle | checking | downloading | installing | error
+        self._lock = threading.Lock()
+
+    def run(self):
+        time.sleep(10)          # let XCon finish starting first
+        while self.app.engine.running:
+            if self.app.cfg["settings"].get("checkUpdates", True):
+                self.check(notify=True)
+            time.sleep(self.EVERY)
+
+    def check(self, notify=False):
+        if not self._lock.acquire(blocking=False):
+            return {"update": self.app.update, "error": None}
+        try:
+            req = urllib.request.Request(RELEASES_API, headers={
+                "Accept": "application/vnd.github+json", "User-Agent": "XCon-update-check"})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                rel = json.loads(r.read().decode("utf-8"))
+            tag = str(rel.get("tag_name", ""))
+            page = str(rel.get("html_url", ""))
+            exe = next((a for a in rel.get("assets", []) if str(a.get("name", "")).lower() == "xcon.exe"), None)
+            if _version_tuple(tag) > _version_tuple(VERSION) and page.startswith(RELEASE_PAGE_PREFIX):
+                url = str(exe.get("browser_download_url", "")) if exe else ""
+                self.app.update = {"version": tag.lstrip("vV"), "page": page,
+                                   "url": url if url.startswith(DOWNLOAD_PREFIX) else "",
+                                   "size": int(exe.get("size", 0)) if exe else 0,
+                                   "notes": str(rel.get("body") or "")[:4000],
+                                   "canInstall": FROZEN and bool(url.startswith(DOWNLOAD_PREFIX))}
+                self._announce(notify)
+            else:
+                self.app.update = None
+            return {"update": self.app.update, "error": None}
+        except Exception as e:      # offline, rate-limited, GitHub down: try again later
+            return {"update": self.app.update, "error": str(e)[:200]}
+        finally:
+            self._lock.release()
+
+    def _announce(self, notify):
+        app, v = self.app, self.app.update["version"]
+        with app.cfg_lock:
+            seen = app.cfg["settings"].get("updateSeen")
+            if seen == v:
+                return
+            app.cfg["settings"]["updateSeen"] = v
+            save_config(app.cfg)
+        if notify and app.tray:
+            app.tray.notify(f"XCon {v} is available", "Click to see what's new and update.")
+
+    def install(self):
+        """Download the new XCon.exe next to this one, swap the files, restart."""
+        u = self.app.update
+        if not (FROZEN and u and u.get("url")):
+            return False
+        threading.Thread(target=self._install, args=(u,), daemon=True).start()
+        return True
+
+    def _install(self, u):
+        exe = os.path.abspath(sys.executable)
+        tmp, old = os.path.join(HERE, "XCon.update.tmp"), os.path.join(HERE, "XCon.old.exe")
+        try:
+            self.state = {"phase": "downloading", "done": 0, "total": u["size"]}
+            req = urllib.request.Request(u["url"], headers={"User-Agent": "XCon-update-check"})
+            with urllib.request.urlopen(req, timeout=30) as r, open(tmp, "wb") as f:
+                done = 0
+                while True:
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    done += len(chunk)
+                    self.state = {"phase": "downloading", "done": done, "total": u["size"]}
+            with open(tmp, "rb") as f:
+                if f.read(2) != b"MZ" or (u["size"] and os.path.getsize(tmp) != u["size"]):
+                    raise OSError("the download didn't arrive intact")
+            self.state = {"phase": "installing"}
+            if os.path.exists(old):
+                os.remove(old)
+            os.replace(exe, old)        # a running exe can be renamed, just not deleted
+            try:
+                os.replace(tmp, exe)
+            except OSError:
+                os.replace(old, exe)    # put the original back
+                raise
+            subprocess.Popen([exe, "--after-update", str(os.getpid())], close_fds=True,
+                             creationflags=0x00000008)      # DETACHED_PROCESS
+            threading.Thread(target=shutdown, args=(self.app,), daemon=True).start()
+        except Exception as e:
+            self.state = {"phase": "error", "error": str(e)[:200]}
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def finish_update(args):
+    """In the new exe: wait for the old one to exit, then tidy up its file."""
+    argv = sys.argv[1:]
+    if "--after-update" in argv:
+        try:
+            pid = int(argv[argv.index("--after-update") + 1])
+            k = ctypes.windll.kernel32
+            h = k.OpenProcess(0x00100000, False, pid)        # SYNCHRONIZE
+            if h:
+                k.WaitForSingleObject(h, 15000)
+                k.CloseHandle(h)
+        except (ValueError, IndexError):
+            pass
+
+    def tidy():
+        old = os.path.join(HERE, "XCon.old.exe")
+        for _ in range(30):
+            try:
+                if os.path.exists(old):
+                    os.remove(old)
+                return
+            except OSError:
+                time.sleep(1)
+    if FROZEN:
+        threading.Thread(target=tidy, daemon=True).start()
+
+
+def accent_palette():
+    """Windows' accent colour in its 8 shades (lightest first), as '#RRGGBB'."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent") as k:
+            pal = winreg.QueryValueEx(k, "AccentPalette")[0]
+        return [f"#{pal[i]:02X}{pal[i + 1]:02X}{pal[i + 2]:02X}" for i in range(0, 32, 4)]
+    except (OSError, IndexError):
+        return None
+
+
+_window_geo = {"get": lambda: None}     # main() points this at the saved window size
+
+
+def window_target():
+    """Where XCon's window should open: the size you left it at, or a comfortable default
+    (at most 1280 x 820, centred). Scaled units (100% = 96 dpi), as Edge's flags take them."""
+    u = ctypes.windll.user32
+    k = (u.GetDpiForSystem() or 96) / 96.0
+    wa = wintypes.RECT()
+    u.SystemParametersInfoW(0x30, 0, ctypes.byref(wa), 0)       # SPI_GETWORKAREA (primary)
+    ww, wh = (wa.right - wa.left) / k, (wa.bottom - wa.top) / k
+    g = _window_geo["get"]()
+    if isinstance(g, dict) and all(isinstance(g.get(n), (int, float)) for n in "xywh"):
+        cx, cy = int((g["x"] + g["w"] / 2) * k), int((g["y"] + 20) * k)
+        on_screen = u.MonitorFromPoint(wintypes.POINT(cx, cy), 0)    # MONITOR_DEFAULTTONULL
+        if on_screen and g["w"] >= 640 and g["h"] >= 420:
+            return {n: int(g[n]) for n in "xywh"} | {"max": bool(g.get("max"))}
+    w, h = int(min(1280, ww * 0.9)), int(min(820, wh * 0.9))
+    return {"x": int(wa.left / k + (ww - w) / 2), "y": int(wa.top / k + (wh - h) / 2), "w": w, "h": h, "max": False}
+
+
+def _window_args():
+    g = window_target()
+    return ([f"--window-size={g['w']},{g['h']}", f"--window-position={g['x']},{g['y']}"]
+            + (["--start-maximized"] if g["max"] else []))
+
+
 def open_ui(page=""):
     url = f"http://127.0.0.1:{PORT}/" + (f"#{page}" if page else "")
+    try:
+        size = _window_args()
+    except Exception:
+        size = ["--window-size=1280,820"]
     candidates = []
     for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
                  os.environ.get("LOCALAPPDATA")):
@@ -1651,7 +1862,7 @@ def open_ui(page=""):
     for exe in candidates:
         if exe and os.path.exists(exe):
             try:
-                subprocess.Popen([exe, f"--app={url}", "--window-size=1480,940"],
+                subprocess.Popen([exe, f"--app={url}"] + size,
                                  close_fds=True)
                 return
             except OSError:
@@ -1676,9 +1887,16 @@ def main():
     args = set(sys.argv[1:])
     demo = "--demo" in args
     set_dpi_awareness()
-    try:
-        server = LocalServer(("127.0.0.1", PORT), None)
-    except OSError:
+    finish_update(args)
+    server = None
+    for attempt in range(20 if "--after-update" in args else 1):
+        try:
+            server = LocalServer(("127.0.0.1", PORT), None)
+            break
+        except OSError:
+            if attempt < 19 and "--after-update" in args:
+                time.sleep(0.5)
+    if server is None:
         # Already running: just bring up the control panel.
         if "--no-ui" not in args:
             open_ui()
@@ -1720,19 +1938,30 @@ def main():
                 "open": lambda: open_ui(), "tester": lambda: open_ui("test"), "toggle": toggle,
                 "enabled": lambda: engine.enabled, "startup": lambda: get_startup(),
                 "set_startup": set_startup, "hotkey": lambda: app.cfg["settings"].get("hotkey", ""),
-                "vk_table": VK,
+                "vk_table": VK, "notice": lambda: open_ui("settings"),
                 "quit": lambda: threading.Thread(target=shutdown, args=(app,), daemon=True).start(),
             }, title=APP_NAME)
             app.tray.start()
             app.tray.wait_ready()
         except Exception as e:  # the app still works from its window without a tray icon
             print("tray unavailable:", e, file=sys.stderr)
+    if not demo:
+        app.updater = Updater(app)
+        app.updater.start()
     print(f"{APP_NAME} {VERSION} running on http://127.0.0.1:{PORT}/"
           + ("  [demo: no real input is sent]" if demo else ""))
     try:
         import winicon
         relaunch = f'"{sys.executable}"' if FROZEN else f'"{sys.executable}" "{os.path.abspath(__file__)}"'
-        winicon.WindowIcon(ICON_FILE, "XCon Utility", "XCon.Utility", relaunch).start()
+        def remember(geo):        # called when you move, resize or maximise the window
+            with app.cfg_lock:
+                if app.cfg["settings"].get("window") != geo:
+                    app.cfg["settings"]["window"] = geo
+                    save_config(app.cfg)
+        _window_geo["get"] = lambda: app.cfg["settings"].get("window")
+        winicon.WindowIcon(ICON_FILE, "XCon Utility", "XCon.Utility", relaunch,
+                           on_geometry=None if demo else remember,
+                           initial_geometry=None if demo else window_target).start()
     except Exception as e:  # cosmetic only
         print("window icon unavailable:", e, file=sys.stderr)
     if "--no-ui" not in args:

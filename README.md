@@ -78,6 +78,17 @@ Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: W
 - **USB interval** is the polling interval the controller itself asked Windows for (for example 1 ms = 1000 Hz).
 - **Wired vs. wireless receiver** is told apart from Windows' own device records: many 2.4 GHz receivers appear as their own USB device while idle, then hand the same USB port over to the controller when it links up. A cable has no such hand-over. No device names are hardcoded, and XCon only shows the name the controller itself reports.
 
+## Window and themes
+- XCon's window opens at a comfortable size, centred on your screen. Move it, resize it or maximise it, and it opens the same way next time.
+- **Settings → Appearance → Theme**: *Match Windows* uses Windows' own look, follows your light or dark mode and uses your accent colour. You can also pick Dark, Light or the original XCon violet.
+
+## Updates
+XCon checks GitHub for a new release a few times a day (turn this off in **Settings → App → Check for updates**, or use *Check now*). When there is one, you get a Windows notification and a bar at the top of the window:
+- **Update now** downloads the new `XCon.exe`, checks it arrived intact, swaps it in and reopens XCon.
+- **What's new** opens the release page on GitHub, where you can download it yourself.
+
+The check only asks GitHub for the latest release and sends nothing about you or your PC.
+
 ## Building the exe
 Install Python 3.10 or newer and run `pip install pyinstaller`, then run `build.cmd`. It writes `XCon.exe` next to it.
 

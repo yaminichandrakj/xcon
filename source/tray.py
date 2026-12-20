@@ -20,6 +20,8 @@ WM_APP = 0x8000
 WM_TRAY, WM_REHOTKEY, WM_REFRESH = WM_APP + 1, WM_APP + 2, WM_APP + 3
 NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETVERSION = 0, 1, 2, 4
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_SHOWTIP = 0x1, 0x2, 0x4, 0x80
+NIF_INFO, NIIF_USER, NIIF_LARGE_ICON = 0x10, 0x4, 0x20
+NIN_BALLOONUSERCLICK = 0x0405
 MF_STRING, MF_SEPARATOR, MF_CHECKED, MF_GRAYED, MF_DEFAULT = 0x0, 0x800, 0x8, 0x1, 0x1000
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
@@ -118,6 +120,16 @@ class Tray(threading.Thread):
         self.hotkey_done.wait(1.0)
         return self.hotkey_ok
 
+    def notify(self, title, text):
+        """A Windows notification from the tray icon. Clicking it calls cb["notice"]."""
+        if not self.hwnd:
+            return
+        nid = self._nid(NIF_INFO)
+        nid.szInfoTitle, nid.szInfo = title[:63], text[:255]
+        nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON
+        nid.hBalloonIcon = self.hicon_large or self.hicon
+        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
+
     def refresh(self):
         if self.hwnd:
             user32.PostMessageW(self.hwnd, WM_REFRESH, 0, 0)
@@ -214,6 +226,11 @@ class Tray(threading.Thread):
             event = lparam & 0xFFFF
             if event in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
                 self._command(ID_OPEN)
+            elif event == NIN_BALLOONUSERCLICK and self.cb.get("notice"):
+                try:
+                    self.cb["notice"]()
+                except Exception as e:
+                    print("tray notice action failed:", e)
             elif event in (WM_RBUTTONUP, WM_CONTEXTMENU):
                 self._menu()
             return 0
@@ -253,6 +270,8 @@ class Tray(threading.Thread):
         self.hwnd = user32.CreateWindowExW(0, "XConTrayWindow", self.title, 0, 0, 0, 0, 0, None, None, hinst, None)
         cx, cy = user32.GetSystemMetrics(SM_CXSMICON), user32.GetSystemMetrics(SM_CYSMICON)
         self.hicon = user32.LoadImageW(None, self.icon_path, IMAGE_ICON, cx, cy, LR_LOADFROMFILE)
+        big = user32.GetSystemMetrics(11)   # SM_CXICON: the notification's own picture
+        self.hicon_large = user32.LoadImageW(None, self.icon_path, IMAGE_ICON, big, big, LR_LOADFROMFILE)
         self._register_hotkey()
         self._add_icon()
         user32.SetTimer(self.hwnd, 1, 1000, None)

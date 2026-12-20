@@ -29,6 +29,8 @@ user32.SendMessageW.restype = ctypes.c_ssize_t
 user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
 user32.LoadImageW.restype = wintypes.HANDLE
 user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+user32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.c_void_p]
+user32.SetWindowPlacement.argtypes = [wintypes.HWND, ctypes.c_void_p]
 try:
     user32.GetSystemMetricsForDpi.argtypes = [ctypes.c_int, wintypes.UINT]
 except AttributeError:
@@ -93,11 +95,47 @@ def _metric(index, dpi):
         return user32.GetSystemMetrics(index)
 
 
+class WINDOWPLACEMENT(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                ("rcNormalPosition", wintypes.RECT)]
+
+
+def window_geometry(hwnd):
+    """The window's normal (restored) size and position in scaled units, as Edge's
+    --window-size/--window-position take them, plus whether it is maximised."""
+    wp = WINDOWPLACEMENT(length=ctypes.sizeof(WINDOWPLACEMENT))
+    if not user32.GetWindowPlacement(hwnd, ctypes.byref(wp)) or wp.showCmd == 2:   # minimised
+        return None
+    k = (user32.GetDpiForWindow(hwnd) or 96) / 96.0
+    r = wp.rcNormalPosition
+    return {"x": round(r.left / k), "y": round(r.top / k), "w": round((r.right - r.left) / k),
+            "h": round((r.bottom - r.top) / k), "max": wp.showCmd == 3}
+
+
+def place_window(hwnd, geo):
+    """Put a window at {x, y, w, h, max} (scaled units), restored size kept for un-maximising."""
+    wp = WINDOWPLACEMENT(length=ctypes.sizeof(WINDOWPLACEMENT))
+    if not user32.GetWindowPlacement(hwnd, ctypes.byref(wp)):
+        return False
+    k = (user32.GetDpiForWindow(hwnd) or 96) / 96.0
+    wp.rcNormalPosition = wintypes.RECT(round(geo["x"] * k), round(geo["y"] * k),
+                                        round((geo["x"] + geo["w"]) * k), round((geo["y"] + geo["h"]) * k))
+    wp.showCmd = 3 if geo.get("max") else 1          # SW_SHOWMAXIMIZED / SW_SHOWNORMAL
+    wp.flags = 0
+    return bool(user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))
+
+
 class WindowIcon(threading.Thread):
     """Keeps XCon's icon and taskbar identity on any open XCon window."""
 
-    def __init__(self, ico_path, title, app_id, relaunch_cmd, display_name="XCon"):
+    def __init__(self, ico_path, title, app_id, relaunch_cmd, display_name="XCon", on_geometry=None,
+                 initial_geometry=None):
         super().__init__(daemon=True)
+        self.initial_geometry = initial_geometry   # where a newly opened window should go
+        self._placed = set()
+        self.on_geometry = on_geometry   # called with {x, y, w, h, max} (scaled units) when it changes
+        self._last_geo = None
         self.ico, self.title, self.app_id = ico_path, title, app_id
         self.relaunch_cmd, self.display_name = relaunch_cmd, display_name
         self._icons = {}      # (dpi) -> (big, small)
@@ -148,10 +186,22 @@ class WindowIcon(threading.Thread):
             try:
                 live = self._windows()
                 for h in live:
+                    if h not in self._placed and self.initial_geometry:
+                        self._placed.add(h)
+                        # The browser may bring back a size of its own; use XCon's.
+                        geo = self.initial_geometry()
+                        if geo:
+                            place_window(h, geo)
                     self.apply(h)
                 for h in list(self._done):
                     if h not in live:
                         del self._done[h]
+                self._placed &= set(live)
+                if live and self.on_geometry:
+                    geo = window_geometry(live[0])
+                    if geo and geo != self._last_geo:
+                        self._last_geo = geo
+                        self.on_geometry(geo)
             except Exception:
                 pass
             time.sleep(0.4 if not self._done else 1.0)
