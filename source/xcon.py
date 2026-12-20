@@ -37,7 +37,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.5.0"
+VERSION = "4.5.1"
 REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
@@ -819,6 +819,7 @@ class Engine(threading.Thread):
         self.slot_prev = {}         # last buttons seen on every controller, to spot who is in use
         self.want_slot = None       # a controller picked in the UI
         self.pads = []              # slots of every connected controller
+        self.demo = False           # demo mode: no effects outside XCon's own window
         self.game_active = False    # a full-screen game/app is in front
         self.auto_paused = False    # PC control was turned off by XCon for that game
         self.os_kb = False          # Windows' touch keyboard is showing
@@ -885,6 +886,8 @@ class Engine(threading.Thread):
     def toggle_keyboard(self):
         """The keyboard button: XCon's keyboard, or Windows' touch keyboard if that's the
         chosen style or it is already showing."""
+        if self.demo:          # the demo's pretend controller must never open real keyboards
+            return
         if self.os_kb or self.cfg["settings"].get("keyboardStyle") == "windows" or self.kb is None:
             def run():
                 try:
@@ -1688,6 +1691,7 @@ def main():
     pad = DemoPad() if demo else XInputPad()
     out = NullOutput() if demo else WinOutput()
     engine = Engine(pad, out, cfg)
+    engine.demo = demo
     if not demo:
         engine.meter = RateMeter(engine)
         engine.meter.start()
