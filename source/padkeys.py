@@ -169,33 +169,66 @@ def argb(hex_, a=255):
     return (a << 24) | int(h, 16)
 
 
-# Colours: XCon's dark zinc + violet accent, face buttons from the logo.
-C_PANEL, C_KEY, C_KEY_ALT, C_SEL = "#111116", "#1F1F27", "#2A2A35", "#6C58F6"
-C_TEXT, C_MUTED, C_ON = "#ECECF1", "#9A9AAE", "#C9C0FF"
+# Look: a flat dark keyboard like Windows 11's own touch keyboard. Letter keys are a shade
+# lighter than function keys; the controller's focus is a white outline (Windows' own gamepad
+# focus style); presses flash in the Windows accent colour.
+C_PANEL, C_BAR = "#1C1C1C", "#1C1C1C"
+C_KEY, C_FUNC, C_FOCUS_FILL = "#3B3B3B", "#2B2B2B", "#4A4A4A"
+C_TEXT, C_FUNC_TEXT, C_MUTED = "#FFFFFF", "#E4E4E4", "#9D9D9D"
 FACE = {"A": "#2FCB5E", "B": "#FF4655", "X": "#3A9BFF", "Y": "#FFCC33"}
 
-# Each key: (label, action, width in units). Every row adds up to 11.5 units.
-_D = [(c, ("ch", c), 1) for c in "1234567890"]
+
+def _accent():
+    """The user's Windows accent colour, light shade (what Windows uses on dark surfaces)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent") as k:
+            pal = winreg.QueryValueEx(k, "AccentPalette")[0]
+        r, g, b = pal[4], pal[5], pal[6]          # entry 1: light accent
+        return f"#{r:02X}{g:02X}{b:02X}"
+    except (OSError, IndexError, ImportError):
+        return "#4CC2FF"
+
+
+# Controller button shown as a small badge on the key it stands for.
+BADGE = {"back": "B", "space": "X", "close": "Y", "shift": "LB", "page": "RB",
+         "left": "LT", "right": "RT", "enter": "≡"}
+
+# Each key: (label, action, width in units). Every row on a page adds up to the same width.
 LETTERS = [
-    _D + [("⌫", ("back",), 1.5)],
-    [("Tab", ("tab",), 1.5)] + [(c, ("ch", c), 1) for c in "qwertyuiop"],
-    [(c, ("ch", c), 1) for c in "asdfghjkl'"] + [("Enter", ("enter",), 1)],
-    [("⇧", ("shift",), 1.5)] + [(c, ("ch", c), 1) for c in "zxcvbnm,.?"],
-    [("&123", ("page",), 1.5), ("←", ("left",), 1), ("Space", ("space",), 6), ("→", ("right",), 1),
-     ("Hide", ("close",), 2)],
+    [("Tab", ("tab",), 1.5)] + [(c, ("ch", c), 1) for c in "qwertyuiop"] + [("⌫", ("back",), 1.5)],
+    [("Caps", ("caps",), 1.75)] + [(c, ("ch", c), 1) for c in "asdfghjkl'"] + [("↵", ("enter",), 1.25)],
+    [("⇧", ("shift",), 1.5)] + [(c, ("ch", c), 1) for c in "zxcvbnm,.?"] + [("⇧", ("shift",), 1.5)],
+    [("&123", ("page",), 1.5), ("←", ("left",), 1), ("", ("space",), 8), ("→", ("right",), 1),
+     ("Hide", ("close",), 1.5)],
 ]
 SYMBOLS = [
-    _D + [("⌫", ("back",), 1.5)],
-    [("Tab", ("tab",), 1.5)] + [(c, ("ch", c), 1) for c in "!@#$%^&*()"],
-    [(c, ("ch", c), 1) for c in "-_=+[]{};:"] + [("Enter", ("enter",), 1)],
-    [("\\", ("ch", "\\"), 1.5)] + [(c, ("ch", c), 1) for c in "/|<>\"`~,.?"],
-    [("abc", ("page",), 1.5), ("←", ("left",), 1), ("Space", ("space",), 6), ("→", ("right",), 1),
-     ("Hide", ("close",), 2)],
+    [("Tab", ("tab",), 1.5)] + [(c, ("ch", c), 1) for c in "1234567890"] + [("⌫", ("back",), 1.5)],
+    [(c, ("ch", c), 1) for c in "!@#$%^&*()"] + [("|", ("ch", "|"), 1), ("↵", ("enter",), 2)],
+    [(c, ("ch", c), 1) for c in "-_=+[]{}<>"] + [(c, ("ch", c), 1) for c in ";:/"],
+    [("abc", ("page",), 1.5), ("←", ("left",), 1), ("\\", ("ch", "\\"), 1), ("~", ("ch", "~"), 1),
+     ("", ("space",), 4), ("`", ("ch", "`"), 1), ('"', ("ch", '"'), 1), ("→", ("right",), 1),
+     ("Hide", ("close",), 1.5)],
 ]
-ROW_UNITS = 11.5
-ROW_INDENT = [0, 0, 0.5, 0, 0]   # half-key stagger so columns line up like a real keyboard
-HINTS = [("A", "Type"), ("B", "Delete"), ("X", "Space"), ("Y", "Close"),
-         ("LB", "Shift"), ("RB", "Symbols"), ("LT RT", "Move cursor"), ("Menu", "Enter")]
+ROW_UNITS = 13
+ROW_INDENT = [0, 0, 0, 0]
+HINT = "D-pad or left stick to move  ·  A to type  ·  hold B to delete"
+
+# AppBar (docking): reserves the strip at the bottom of the screen like the taskbar does, so
+# maximised apps shrink to make room instead of being covered.
+ABM_NEW, ABM_REMOVE, ABM_QUERYPOS, ABM_SETPOS = 0, 1, 2, 3
+ABE_BOTTOM = 3
+
+
+class APPBARDATA(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uCallbackMessage", wintypes.UINT),
+                ("uEdge", wintypes.UINT), ("rc", RECT), ("lParam", LPARAM)]
+
+
+shell32 = ctypes.WinDLL("shell32")
+shell32.SHAppBarMessage.argtypes = [wintypes.DWORD, ctypes.POINTER(APPBARDATA)]
+shell32.SHAppBarMessage.restype = ctypes.c_size_t
 
 REPEAT_DELAY, REPEAT_EVERY = 0.38, 0.075
 STICK_ON, STICK_OFF = 0.6, 0.4
@@ -213,7 +246,7 @@ class PadKeyboard(threading.Thread):
         self.page = LETTERS
         self.shift = False
         self.caps = False
-        self.row, self.col = 2, 4
+        self.row, self.col = 1, 5      # starts on "g"
         self.want_x = None      # column remembered across up/down moves
         self.auto = False       # opened automatically for a text box (so it may close itself too)
         self.hide_on_real_input = True
@@ -223,6 +256,8 @@ class PadKeyboard(threading.Thread):
         self.scale = 1.0
         self.geom = []          # [(row, col, RECT-tuple)] for mouse hits, in client pixels
         self.flash = None       # (row, col, until) brief highlight after typing
+        self.docked = False     # registered as an app bar (screen space reserved)
+        self.accent = _accent()
         self._held = {}         # repeat key -> next time
         self._stick = None      # current stick direction
         self._stick_next = 0.0
@@ -358,6 +393,9 @@ class PadKeyboard(threading.Thread):
                 self.caps = True
             else:
                 self.shift = True
+        elif kind == "caps":
+            self.caps = not self.caps
+            self.shift = False
         elif kind == "page":
             self.page = SYMBOLS if self.page is LETTERS else LETTERS
             self.want_x = None
@@ -392,14 +430,31 @@ class PadKeyboard(threading.Thread):
             dx, dy = ctypes.c_uint(), ctypes.c_uint()
             if shcore.GetDpiForMonitor(mon, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0:
                 dpi = dx.value or 96
-        self.scale = dpi / 96.0
-        wa = mi.rcWork
-        avail_w = wa.right - wa.left
-        w = int(min(avail_w * 0.94, 940 * self.scale))
-        h = int(w * 0.36 + 44 * self.scale)
-        x = wa.left + (avail_w - w) // 2
-        y = wa.bottom - h - int(18 * self.scale)
+        self.scale = s = dpi / 96.0
+        m = mi.rcMonitor
+        w = m.right - m.left
+        keys_w = min(w - 24 * s, 1180 * s)
+        h = int(min((m.bottom - m.top) * 0.36, keys_w * 0.26 + 46 * s))
+        # Dock as an app bar along the bottom edge (above the taskbar), like the touch keyboard.
+        abd = APPBARDATA(cbSize=ctypes.sizeof(APPBARDATA), hWnd=self.hwnd, uEdge=ABE_BOTTOM)
+        if not self.docked:
+            self.docked = bool(shell32.SHAppBarMessage(ABM_NEW, ctypes.byref(abd)))
+        if self.docked:
+            abd.rc = RECT(m.left, m.bottom - h, m.right, m.bottom)
+            shell32.SHAppBarMessage(ABM_QUERYPOS, ctypes.byref(abd))
+            abd.rc.top = abd.rc.bottom - h
+            shell32.SHAppBarMessage(ABM_SETPOS, ctypes.byref(abd))
+            x, y, w, h = abd.rc.left, abd.rc.top, abd.rc.right - abd.rc.left, abd.rc.bottom - abd.rc.top
+        else:   # docking refused: sit just above the work area's bottom edge
+            wa = mi.rcWork
+            x, y, w = wa.left, wa.bottom - h, wa.right - wa.left
         user32.SetWindowPos(self.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+
+    def _undock(self):
+        if self.docked:
+            abd = APPBARDATA(cbSize=ctypes.sizeof(APPBARDATA), hWnd=self.hwnd)
+            shell32.SHAppBarMessage(ABM_REMOVE, ctypes.byref(abd))
+            self.docked = False
 
     def _font(self, px, weight=600):
         return gdi32.CreateFontW(-int(px), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
@@ -421,6 +476,25 @@ class PadKeyboard(threading.Thread):
         gdiplus.GdipCreateSolidFill(argb(color, a), ctypes.byref(b))
         return b
 
+    def _rounded_path(self, x, y, w, h, r):
+        path = GP()
+        gdiplus.GdipCreatePath(0, ctypes.byref(path))
+        d = 2 * r
+        gdiplus.GdipAddPathArc(path, x, y, d, d, 180, 90)
+        gdiplus.GdipAddPathArc(path, x + w - d, y, d, d, 270, 90)
+        gdiplus.GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0, 90)
+        gdiplus.GdipAddPathArc(path, x, y + h - d, d, d, 90, 90)
+        gdiplus.GdipClosePathFigure(path)
+        return path
+
+    def _outline(self, g, color, x, y, w, h, r, width):
+        pen = GP()
+        gdiplus.GdipCreatePen1(argb(color), width, 2, ctypes.byref(pen))
+        path = self._rounded_path(x, y, w, h, r)
+        gdiplus.GdipDrawPath(g, pen, path)
+        gdiplus.GdipDeletePath(path)
+        gdiplus.GdipDeletePen(pen)
+
     def _paint(self, hdc):
         rc = RECT()
         user32.GetClientRect(self.hwnd, ctypes.byref(rc))
@@ -437,80 +511,98 @@ class PadKeyboard(threading.Thread):
             page, sel, shift, caps, flash = self.page, (self.row, self.col), self.shift, self.caps, self.flash
         if flash and time.perf_counter() > flash[2]:
             flash = None
-        pad, gap, foot = 14 * s, 6 * s, 40 * s
-        unit = (W - 2 * pad - gap * (ROW_UNITS - 1)) / ROW_UNITS
-        kh = (H - 2 * pad - foot - gap * (len(page) - 1)) / len(page)
+        bar, gap, padv = 38 * s, 6 * s, 10 * s
+        keys_w = min(W - 24 * s, 1180 * s)
+        left = (W - keys_w) / 2
+        unit = (keys_w - gap * (ROW_UNITS - 1)) / ROW_UNITS
+        kh = (H - bar - padv - gap * (len(page) - 1)) / len(page)
+        rad = 5 * s
 
         g = GP()
         gdiplus.GdipCreateFromHDC(mem, ctypes.byref(g))
         gdiplus.GdipSetSmoothingMode(g, 4)
-        brushes = {k: self._brush(c) for k, c in
-                   (("key", C_KEY), ("alt", C_KEY_ALT), ("sel", C_SEL), ("flash", "#8F80FF"), ("on", "#3A3260"))}
-        labels, geom = [], []
+        texts, geom, badges = [], [], []
+        upper = page is LETTERS and (shift or caps)
         for r, row in enumerate(page):
-            x = pad + ROW_INDENT[r] * (unit + gap)
-            y = pad + r * (kh + gap)
+            x = left + ROW_INDENT[r] * (unit + gap)
+            y = bar + r * (kh + gap)
             for c, (label, action, units) in enumerate(row):
                 w = units * unit + (units - 1) * gap
                 kind = action[0]
-                special = kind not in ("ch",)
-                active = (kind == "shift" and (shift or caps))
-                if (r, c) == sel:
-                    br = brushes["flash"] if flash and flash[:2] == (r, c) else brushes["sel"]
+                func = kind != "ch"
+                lit = (kind == "shift" and (shift or caps)) or (kind == "caps" and caps)
+                focus = (r, c) == sel
+                if focus and flash and flash[:2] == (r, c):
+                    fill = self.accent
+                elif focus:
+                    fill = C_FOCUS_FILL
                 else:
-                    br = brushes["on"] if active else brushes["alt" if special else "key"]
-                self._rounded(g, br, x, y, w, kh, 7 * s)
-                if kind == "ch" and page is LETTERS and (shift or caps):
+                    fill = C_FUNC if func else C_KEY
+                b = self._brush(fill)
+                path = self._rounded_path(x, y, w, kh, rad)
+                gdiplus.GdipFillPath(g, b, path)
+                gdiplus.GdipDeletePath(path)
+                gdiplus.GdipDeleteBrush(b)
+                if focus:   # Windows-style gamepad focus: white outline just outside the key
+                    o = 2.5 * s
+                    self._outline(g, "#FFFFFF", x - o / 2 - 1 * s, y - o / 2 - 1 * s,
+                                  w + o + 2 * s, kh + o + 2 * s, rad + 2 * s, o)
+                if kind == "ch" and upper:
                     label = label.upper()
                 if kind == "shift" and caps:
                     label = "⇪"
-                color = "#FFFFFF" if (r, c) == sel else (C_ON if active else (C_MUTED if special and kind != "back" else C_TEXT))
-                labels.append((label, (int(x), int(y), int(x + w), int(y + kh)), color, special))
+                color = self.accent if lit else (C_TEXT if not func else C_FUNC_TEXT)
+                if focus and flash and flash[:2] == (r, c):
+                    color = "#000000"
+                big = not func or label in ("⌫", "↵", "⇧", "⇪", "←", "→")
+                texts.append((label, (x, y, x + w, y + kh), color, "key" if big else "func"))
+                if kind == "space":   # the space bar shows its button in the middle, like a label
+                    texts.append(("Space", (x, y, x + w, y + kh), C_MUTED, "func"))
+                btn = BADGE.get(kind)
+                if btn:
+                    badges.append((btn, x + w, y))
                 geom.append((r, c, (int(x), int(y), int(x + w), int(y + kh))))
                 x += w + gap
-        # Footer: coloured face-button hints, like the logo.
-        fy = H - pad - foot + 8 * s
-        hint_font_px = 12.5 * s
-        fx = pad + 2 * s
-        hint_spots = []
-        for btn, text in HINTS:
+        # Badges: the controller button for that key, top-right corner.
+        badge_text = []
+        for btn, rx, ty in badges:
+            bh = 15 * s
             if btn in FACE:
-                d = 18 * s
                 b = self._brush(FACE[btn])
-                gdiplus.GdipFillEllipse(g, b, fx, fy + (foot - 8 * s - d) / 2 - 4 * s, d, d)
+                gdiplus.GdipFillEllipse(g, b, rx - bh - 5 * s, ty + 5 * s, bh, bh)
                 gdiplus.GdipDeleteBrush(b)
-                hint_spots.append((btn, (int(fx), int(fy - 4 * s), int(fx + d), int(fy + foot - 16 * s)), "#0B0B0F", True))
-                fx += d + 6 * s
+                badge_text.append((btn, (rx - bh - 5 * s, ty + 5 * s, rx - 5 * s, ty + 5 * s + bh), "#101010"))
             else:
-                bw = (len(btn) * 7.4 + 12) * s
-                b = self._brush(C_KEY_ALT)
-                self._rounded(g, b, fx, fy + (foot - 8 * s - 18 * s) / 2 - 4 * s, bw, 18 * s, 5 * s)
+                bw = (len(btn) * 7 + 9) * s if btn != "≡" else bh
+                b = self._brush("#5A5A5A")
+                path = self._rounded_path(rx - bw - 5 * s, ty + 5 * s, bw, bh, 4 * s)
+                gdiplus.GdipFillPath(g, b, path)
+                gdiplus.GdipDeletePath(path)
                 gdiplus.GdipDeleteBrush(b)
-                hint_spots.append((btn, (int(fx), int(fy - 4 * s), int(fx + bw), int(fy + foot - 16 * s)), C_TEXT, True))
-                fx += bw + 6 * s
-            tw = (len(text) * 7.0 + 18) * s
-            hint_spots.append((text, (int(fx), int(fy - 4 * s), int(fx + tw), int(fy + foot - 16 * s)), C_MUTED, False))
-            fx += tw
-        for b in brushes.values():
-            gdiplus.GdipDeleteBrush(b)
+                badge_text.append((btn, (rx - bw - 5 * s, ty + 5 * s, rx - 5 * s, ty + 5 * s + bh), "#FFFFFF"))
         gdiplus.GdipDeleteGraphics(g)
 
         gdi32.SetBkMode(mem, TRANSPARENT)
-        f_key, f_small, f_hint = self._font(19 * s), self._font(14 * s), self._font(hint_font_px, 600)
-        for label, (l, t, rr, bb), color, special in labels:
-            gdi32.SelectObject(mem, f_small if (special and len(label) > 1) else f_key)
+        fonts = {"key": self._font(min(kh * 0.36, 24 * s), 400), "func": self._font(min(kh * 0.25, 15 * s), 400),
+                 "badge": self._font(10 * s, 700), "bar": self._font(13 * s, 400)}
+        def draw(text, box, color, font, flags=DT_CENTER):
+            gdi32.SelectObject(mem, fonts[font])
             gdi32.SetTextColor(mem, rgb(color))
-            box = RECT(l, t, rr, bb)
-            user32.DrawTextW(mem, label, -1, ctypes.byref(box), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
-        gdi32.SelectObject(mem, f_hint)
-        for text, (l, t, rr, bb), color, centred in hint_spots:
-            gdi32.SetTextColor(mem, rgb(color))
-            box = RECT(l, t, rr, bb)
-            flags = (DT_CENTER if centred else DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
-            user32.DrawTextW(mem, text, -1, ctypes.byref(box), flags)
+            r_ = RECT(int(box[0]), int(box[1]), int(box[2]), int(box[3]))
+            user32.DrawTextW(mem, text, -1, ctypes.byref(r_), flags | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)
+        for label, box, color, font in texts:
+            draw(label, box, color, font)
+        for btn, box, color in badge_text:
+            draw(btn, box, color, "badge")
+        # Top bar: name on the left, how to drive it in the middle, close on the right.
+        draw("XCon keyboard", (left, 0, left + 300 * s, bar), C_MUTED, "bar", DT_LEFT)
+        draw(HINT, (left, 0, left + keys_w, bar), C_MUTED, "bar")
+        close = (left + keys_w - 34 * s, 4 * s, left + keys_w, bar - 4 * s)
+        draw("✕", close, C_FUNC_TEXT, "bar")
+        geom.append((-1, -1, tuple(int(v) for v in close)))
         gdi32.BitBlt(hdc, 0, 0, W, H, mem, 0, 0, 0x00CC0020)  # SRCCOPY
         gdi32.SelectObject(mem, old_bmp)
-        for f in (f_key, f_small, f_hint):
+        for f in fonts.values():
             gdi32.DeleteObject(f)
         gdi32.DeleteObject(bmp)
         gdi32.DeleteDC(mem)
@@ -559,6 +651,9 @@ class PadKeyboard(threading.Thread):
             x, y = ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
             for r, c, (l, t, rr, bb) in self.geom:
                 if l <= x < rr and t <= y < bb:
+                    if r < 0:                       # the ✕ in the top bar
+                        self.hide()
+                        break
                     with self.lock:
                         self.row, self.col, self.want_x = r, c, None
                         self._activate_locked(r, c)
@@ -587,12 +682,14 @@ class PadKeyboard(threading.Thread):
         if msg == WM_KB_HIDE:
             if not self.visible:
                 user32.ShowWindow(hwnd, SW_HIDE)
+                self._undock()          # give the screen space back
                 self._hook(False)
             return 0
         if msg == WM_KB_REDRAW:
             user32.InvalidateRect(hwnd, None, False)
             return 0
         if msg == WM_DESTROY:
+            self._undock()
             user32.PostQuitMessage(0)
             return 0
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -611,7 +708,7 @@ class PadKeyboard(threading.Thread):
         self.hwnd = user32.CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "XConKeyboard",
                                            "XCon keyboard", WS_POPUP, 0, 0, 10, 10, None, None, hinst, None)
         if dwmapi:  # Windows 11: rounded corners + shadow
-            pref = ctypes.c_int(2)
+            pref = ctypes.c_int(1)          # DWMWCP_DONOTROUND: it's docked edge to edge
             dwmapi.DwmSetWindowAttribute(self.hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
         self._ready.set()
         msg = wintypes.MSG()
