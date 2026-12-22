@@ -29,7 +29,7 @@ SM_CXSMICON, SM_CYSMICON = 49, 50
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 HOTKEY_ID = 0x5843  # "XC"
 
-ID_OPEN, ID_TESTER, ID_TOGGLE, ID_STARTUP, ID_QUIT = 1, 2, 3, 4, 5
+ID_OPEN, ID_TESTER, ID_TOGGLE, ID_STARTUP, ID_QUIT, ID_UPDATE = 1, 2, 3, 4, 5, 6
 
 
 class GUID(ctypes.Structure):
@@ -188,6 +188,10 @@ class Tray(threading.Thread):
         m = user32.CreatePopupMenu()
         on = self.cb["enabled"]()
         hk = self.cb["hotkey"]() if self.hotkey_ok else ""
+        newer = self.cb["update"]() if self.cb.get("update") else None
+        if newer:
+            user32.AppendMenuW(m, MF_STRING, ID_UPDATE, f"Update to {self.title} {newer}…")
+            user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(m, MF_STRING, ID_OPEN, f"Open {self.title}")
         user32.AppendMenuW(m, MF_STRING, ID_TESTER, "Controller tester")
         user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
@@ -207,7 +211,7 @@ class Tray(threading.Thread):
 
     def _command(self, cmd):
         try:
-            if cmd == ID_OPEN:
+            if cmd in (ID_OPEN, ID_UPDATE):
                 self.cb["open"]()
             elif cmd == ID_TESTER:
                 self.cb["tester"]()

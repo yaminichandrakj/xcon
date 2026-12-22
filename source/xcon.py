@@ -33,13 +33,29 @@ from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+
+def start_fresh(argv):
+    """Start an XCon.exe as a program of its own. Without this, an exe started by another XCon
+    counts as part of it and shares its temporary files, which vanish when the first one closes."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI_")}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    env["XCON_FRESH"] = "1"
+    ctypes.windll.kernel32.SetDllDirectoryW(None)
+    subprocess.Popen(argv, close_fds=True, env=env, cwd=os.path.dirname(os.path.abspath(argv[0])),
+                     creationflags=0x00000008)      # DETACHED_PROCESS
+
+
+if getattr(sys, "frozen", False) and "--after-update" in sys.argv and "XCON_FRESH" not in os.environ:
+    start_fresh([sys.executable] + sys.argv[1:])    # updated by 4.7.0 or 4.8.0, which got this wrong
+    os._exit(0)
+
 try:
     import devices as devices_mod
 except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.8.0"
+VERSION = "4.8.1"
 REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
@@ -828,6 +844,7 @@ class Engine(threading.Thread):
         self.game_active = False    # a full-screen game/app is in front
         self.auto_paused = False    # PC control was turned off by XCon for that game
         self.os_kb = False          # Windows' touch keyboard is showing
+        self.update_version = None  # newer release on GitHub, shown by an open window
         self.goto = [0, ""]         # page the open window should switch to: [counter, page]
         self.shell_blind = False    # HidHide keeps the controller from Windows' shell and keyboard
         self.battery = None
@@ -1320,6 +1337,7 @@ class Engine(threading.Thread):
             "gamePaused": self.auto_paused,
             "osKeyboard": self.os_kb,
             "goto": self.goto,
+            "updateVersion": self.update_version,
             "profile": self.profile_name(),
             "mainProfile": self.cfg["activeProfile"],
             "listening": time.perf_counter() < self.suspended_until,
@@ -1527,6 +1545,8 @@ def make_handler(app):
             url = urlparse(self.path)
             q = parse_qs(url.query)
             if url.path in ("/", "/index.html"):
+                if app.updater:
+                    app.updater.window_opened()
                 try:
                     with open(UI_FILE, "r", encoding="utf-8") as f:
                         html = f.read()
@@ -1786,22 +1806,33 @@ def _version_tuple(text):
 
 
 class Updater(threading.Thread):
-    """Checks GitHub for a newer XCon now and then, tells you once per version (tray
-    notification + a banner in the window), and can download and swap in the new exe."""
-    EVERY = 6 * 3600
+    """Checks GitHub for a newer XCon every hour and when the window opens, tells you once per
+    version (notification, plus a bar in the window and an entry in the tray menu until you
+    update), and can download and swap in the new exe."""
+    EVERY, RETRY = 3600, 300
 
     def __init__(self, app):
         super().__init__(daemon=True)
         self.app = app
         self.state = {"phase": "idle"}      # idle | checking | downloading | installing | error
         self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._next = 0.0        # clock time, so hours spent asleep count too
+        self._last = 0.0
+
+    def window_opened(self):
+        if time.time() - self._last > self.RETRY:
+            self._next = 0.0
+            self._wake.set()
 
     def run(self):
-        time.sleep(10)          # let XCon finish starting first
+        time.sleep(8)           # let XCon finish starting first
         while self.app.engine.running:
-            if self.app.cfg["settings"].get("checkUpdates", True):
-                self.check(notify=True)
-            time.sleep(self.EVERY)
+            self._wake.clear()
+            if time.time() >= self._next and self.app.cfg["settings"].get("checkUpdates", True):
+                failed = self.check(notify=True)["error"]
+                self._next = time.time() + (self.RETRY if failed else self.EVERY)
+            self._wake.wait(30)
 
     def check(self, notify=False):
         if not self._lock.acquire(blocking=False):
@@ -1824,6 +1855,8 @@ class Updater(threading.Thread):
                 self._announce(notify)
             else:
                 self.app.update = None
+            self._last = time.time()
+            self.app.engine.update_version = self.app.update["version"] if self.app.update else None
             return {"update": self.app.update, "error": None}
         except Exception as e:      # offline, rate-limited, GitHub down: try again later
             return {"update": self.app.update, "error": str(e)[:200]}
@@ -1832,14 +1865,15 @@ class Updater(threading.Thread):
 
     def _announce(self, notify):
         app, v = self.app, self.app.update["version"]
+        if not (notify and app.tray):
+            return                  # "Check now": the window shows it, the notification still comes
         with app.cfg_lock:
             seen = app.cfg["settings"].get("updateSeen")
             if seen == v:
                 return
             app.cfg["settings"]["updateSeen"] = v
             save_config(app.cfg)
-        if notify and app.tray:
-            app.tray.notify(f"XCon {v} is available", "Click to see what's new and update.")
+        app.tray.notify(f"XCon {v} is available", "Click to open XCon and update.")
 
     def install(self):
         """Download the new XCon.exe next to this one, swap the files, restart."""
@@ -1876,8 +1910,7 @@ class Updater(threading.Thread):
             except OSError:
                 os.replace(old, exe)    # put the original back
                 raise
-            subprocess.Popen([exe, "--after-update", str(os.getpid())], close_fds=True,
-                             creationflags=0x00000008)      # DETACHED_PROCESS
+            start_fresh([exe, "--after-update", str(os.getpid())])
             threading.Thread(target=shutdown, args=(self.app,), daemon=True).start()
         except Exception as e:
             self.state = {"phase": "error", "error": str(e)[:200]}
@@ -2084,7 +2117,8 @@ def main():
                 "open": lambda: open_ui(), "tester": lambda: open_ui("test"), "toggle": toggle,
                 "enabled": lambda: engine.enabled, "startup": lambda: get_startup(),
                 "set_startup": set_startup, "hotkey": lambda: app.cfg["settings"].get("hotkey", ""),
-                "vk_table": VK, "notice": lambda: open_ui("settings"),
+                "vk_table": VK, "notice": lambda: open_ui(),
+                "update": lambda: app.update and app.update["version"],
                 "quit": lambda: threading.Thread(target=shutdown, args=(app,), daemon=True).start(),
             }, title=APP_NAME)
             app.tray.start()

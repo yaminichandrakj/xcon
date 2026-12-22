@@ -1073,7 +1073,7 @@ $("#updateBar").addEventListener("click", async e => {
 async function pollUpdate(){
   for (;;){
     await new Promise(r => setTimeout(r, 400));
-    let r; try { r = await api("/api/update/status"); } catch { break; }   // XCon closed to restart
+    let r; try { r = await api("/api/update/status", {}); } catch { break; }   // XCon closed to restart
     updateState = r.state; renderUpdate();
     if (r.state.phase === "error" || r.state.phase === "idle") return;
   }
@@ -1928,7 +1928,14 @@ async function quit(){ try { await api("/api/quit", {}); } catch {} $("#stopped"
 
 /* ================= live loop ================= */
 let lastConnKey = "";
+let updateAsked;
+async function syncUpdate(v){      // an update was found (or installed) while this window is open
+  updateAsked = v;
+  try { update = (await api("/api/update/status", {})).update; } catch { return; }
+  updateHidden = false; renderUpdate();
+}
 function onStream(s){
+  if ((s.updateVersion || null) !== (updateAsked ?? null)) syncUpdate(s.updateVersion || null);
   const slotChanged = cfg && xi && s.slot !== xi.slot;
   xi = s;
   if (slotChanged){ renderProfileSelect(); renderPadSwitch(); if (page === "map" || page === "tune") renderPage(); }

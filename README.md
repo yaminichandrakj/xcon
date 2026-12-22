@@ -1,4 +1,4 @@
-﻿# XCon Utility
+# XCon Utility
 
 Everything for your game controller on Windows, fully offline: test it, identify it, remap it, and use it to drive your PC with mouse, keyboard and sequences. No installs beyond Python 3.9+ (standard library only).
 
@@ -91,7 +91,7 @@ Only those parts of Windows are blocked, so games and other apps still see the c
 - **Settings → Appearance → Theme**: *Match Windows* uses Windows' own look, follows your light or dark mode and uses your accent colour. You can also pick Dark, Light or the original XCon violet.
 
 ## Updates
-XCon checks GitHub for a new release a few times a day (turn this off in **Settings → App → Check for updates**, or use *Check now*). When there is one, you get a Windows notification and a bar at the top of the window:
+XCon checks GitHub for a new release every hour and when you open its window (turn this off in **Settings → App → Check for updates**, or use *Check now*). When there is one, you get a Windows notification and a bar at the top of the window:
 - **Update now** downloads the new `XCon.exe`, checks it arrived intact, swaps it in and reopens XCon.
 - **What's new** opens the release page on GitHub, where you can download it yourself.
 
