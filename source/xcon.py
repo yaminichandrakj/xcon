@@ -39,7 +39,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.7.0"
+VERSION = "4.8.0"
 REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
@@ -121,6 +121,7 @@ DEFAULT_CONFIG = {
         "controllerSlot": "auto",
         "uiTheme": "windows",       # windows (follows light/dark), win-dark, win-light, xcon
         "checkUpdates": True,
+        "hideFromWindows": False,   # Windows' own shell ignores the controller (needs HidHide)
         "pauseInGames": True,       # PC control steps aside while a full-screen game is in front
         "keyboardStyle": "xcon",    # "xcon" (own keyboard) or "windows" (Windows touch keyboard)
         "slotProfiles": {},         # player slot -> profile name, for controllers with their own
@@ -827,6 +828,8 @@ class Engine(threading.Thread):
         self.game_active = False    # a full-screen game/app is in front
         self.auto_paused = False    # PC control was turned off by XCon for that game
         self.os_kb = False          # Windows' touch keyboard is showing
+        self.goto = [0, ""]         # page the open window should switch to: [counter, page]
+        self.shell_blind = False    # HidHide keeps the controller from Windows' shell and keyboard
         self.battery = None
         self._next_batt = 0.0
         self.snapshot = {}
@@ -1121,7 +1124,7 @@ class Engine(threading.Thread):
 
         # Windows' touch keyboard is up: it reads the controller itself, so send nothing
         # (no clicks landing behind it). The keyboard button still closes it.
-        if self.os_kb:
+        if self.os_kb and not self.shell_blind:
             if self.kb is not None and self.kb.visible:
                 self.kb.hide()
             if self.enabled and any(prof["buttons"].get(b, {}).get("command") == "osk" for b in pressed):
@@ -1316,6 +1319,7 @@ class Engine(threading.Thread):
             "enabled": self.enabled,
             "gamePaused": self.auto_paused,
             "osKeyboard": self.os_kb,
+            "goto": self.goto,
             "profile": self.profile_name(),
             "mainProfile": self.cfg["activeProfile"],
             "listening": time.perf_counter() < self.suspended_until,
@@ -1412,6 +1416,7 @@ class App:
         self.tray = None
         self.update = None          # newer release found on GitHub, if any
         self.updater = None
+        self.hider = None
         engine.on_profile_change = self._profile_changed_by_pad
 
     def devices(self):
@@ -1467,7 +1472,7 @@ class App:
         cfg = normalize_config(new)
         with self.cfg_lock:
             old_hotkey = self.cfg["settings"].get("hotkey")
-            for k in ("window", "updateSeen"):   # kept by XCon itself, not by the page
+            for k in ("window", "updateSeen", "hideState"):   # kept by XCon itself, not by the page
                 if k in self.cfg["settings"]:
                     cfg["settings"][k] = self.cfg["settings"][k]
                 else:
@@ -1475,6 +1480,8 @@ class App:
             self.cfg = cfg
             save_config(cfg)
         self.engine.set_config(cfg)
+        if self.hider:
+            self.hider.wake.set()
         if self.tray and cfg["settings"].get("hotkey") != old_hotkey:
             self.tray.rehotkey()
         return cfg
@@ -1561,7 +1568,7 @@ def make_handler(app):
                                 "demo": app.demo, "hotkeyOk": app.hotkey_status(),
                                 "accent": accent_palette(), "update": app.update})
             elif url.path == "/api/devices":
-                self._json(app.devices())
+                self._json({**app.devices(), "hide": app.hider.status if app.hider else None})
             elif url.path == "/api/stream":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -1623,6 +1630,12 @@ def make_handler(app):
                 if app.update and app.update["page"].startswith(RELEASE_PAGE_PREFIX):
                     webbrowser.open(app.update["page"])
                 self._json({"ok": True})
+            elif path == "/api/show":       # XCon was started again
+                open_ui()
+                self._json({"ok": True})
+            elif path == "/api/hidhide":
+                webbrowser.open(HIDHIDE_URL)
+                self._json({"ok": True})
             elif path == "/api/repo":   # opens only XCon's own page, in the default browser
                 webbrowser.open(REPO_URL)
                 self._json({"ok": True})
@@ -1663,6 +1676,100 @@ def shutdown(app):
     app.server.shutdown()
     if app.tray:
         app.tray.stop()
+
+
+# --------------------------------------------------------------------------
+# Keeping Windows' own shell from reacting to the controller (HidHide)
+# --------------------------------------------------------------------------
+
+HIDHIDE_URL = "https://github.com/nefarius/HidHide/releases/latest"
+
+
+def _filetime_now():
+    return int((time.time() + 11644473600) * 10_000_000)
+
+
+class ShellHider(threading.Thread):
+    """Applies the "hideFromWindows" setting, and adds controllers as they connect. The setting
+    lives in the driver, so it also holds before XCon starts; games are never affected."""
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        import hidhide
+        self.hh, self.app = hidhide, app
+        self.wake = threading.Event()
+        self.status = {"installed": None, "on": False, "reconnect": False, "error": None}
+        self._seen, self._told = None, False
+
+    def run(self):
+        while self.app.engine.running:
+            try:
+                self.step()
+            except Exception as e:
+                self._set(error=str(e)[:200])
+            if self.wake.wait(3):
+                self.wake.clear()
+                self._seen = None
+
+    def _set(self, **kw):
+        self.status = {**self.status, **kw}
+        self.app.engine.shell_blind = bool(self.status["on"] and not self.status["reconnect"]
+                                           and not self.status["error"])
+
+    def _save(self, state):
+        with self.app.cfg_lock:
+            if state is None:
+                self.app.cfg["settings"].pop("hideState", None)
+            else:
+                self.app.cfg["settings"]["hideState"] = state
+            save_config(self.app.cfg)
+
+    def step(self):
+        s = self.app.cfg["settings"]
+        want, state = bool(s.get("hideFromWindows")), s.get("hideState")
+        if not isinstance(state, dict):
+            state = None
+        if not self.hh.installed():
+            self._set(installed=False, on=False, reconnect=False, error=None)
+            return
+        if not want:
+            if state:
+                self.hh.remove(state)
+                self._save(None)
+            self._told = False
+            self._set(installed=True, on=False, reconnect=False, error=None)
+            return
+        pads = sorted(self.app.engine.pads)
+        # Nothing new: only look again while waiting for a reconnect.
+        if self._seen == pads and not self.status["reconnect"] and not self.status["error"]:
+            return
+        chains = [d["chain"] for d in devices_mod.enumerate_controllers() if d.get("chain")]
+        ids = [i for c in chains for i in c]
+        old = state or {}
+        try:
+            new = self.hh.apply(ids, old)
+        except self.hh.Conflict:
+            self._set(installed=True, on=False, reconnect=False, error="conflict")
+            return
+        now, added = _filetime_now(), dict(old.get("added") or {})
+        since = old.get("since") or 0
+        if set(new["apps"]) - set(old.get("apps", [])):
+            since = now
+        for i in new["devices"]:
+            added.setdefault(i, now)
+        new.update(added=added, since=since)
+        if new != state:
+            self._save(new)
+        # A program that already had the controller open keeps it until the controller reconnects.
+        stale = any(devices_mod.last_arrival(c) < max([since] + [added.get(i, 0) for i in c]) for c in chains)
+        self._set(installed=True, on=True, reconnect=stale, error=None)
+        self._seen = pads
+        if stale and not self._told and self.app.tray:
+            self._told = True
+            self.app.tray.notify("Reconnect your controller once",
+                                 "Turn it off and on, or replug it. Windows' own menus will then ignore it.")
+        elif not stale:
+            self._told = False
 
 
 # --------------------------------------------------------------------------
@@ -1835,18 +1942,57 @@ def window_target():
         cx, cy = int((g["x"] + g["w"] / 2) * k), int((g["y"] + 20) * k)
         on_screen = u.MonitorFromPoint(wintypes.POINT(cx, cy), 0)    # MONITOR_DEFAULTTONULL
         if on_screen and g["w"] >= 640 and g["h"] >= 420:
-            return {n: int(g[n]) for n in "xywh"} | {"max": bool(g.get("max"))}
+            return {n: int(g[n]) for n in "xywh"}      # never opens maximised
     w, h = int(min(1280, ww * 0.9)), int(min(820, wh * 0.9))
-    return {"x": int(wa.left / k + (ww - w) / 2), "y": int(wa.top / k + (wh - h) / 2), "w": w, "h": h, "max": False}
+    return {"x": int(wa.left / k + (ww - w) / 2), "y": int(wa.top / k + (wh - h) / 2), "w": w, "h": h}
 
 
 def _window_args():
     g = window_target()
-    return ([f"--window-size={g['w']},{g['h']}", f"--window-position={g['x']},{g['y']}"]
-            + (["--start-maximized"] if g["max"] else []))
+    return [f"--window-size={g['w']},{g['h']}", f"--window-position={g['x']},{g['y']}"]
+
+
+WINDOW_TITLE = "XCon Utility"
+_ui = {"lock": threading.Lock(), "launched": -99.0, "watcher": None, "goto": None}
 
 
 def open_ui(page=""):
+    """Show XCon's window: the one that's already open, or a new one. Never a second one."""
+    with _ui["lock"]:
+        try:
+            import winicon
+            open_now = winicon.find_windows(WINDOW_TITLE)
+        except Exception:
+            open_now = []
+        if open_now:
+            if page and _ui["goto"]:
+                _ui["goto"](page)
+            winicon.bring_to_front(open_now[0])
+            return
+        if time.monotonic() - _ui["launched"] < 6:      # still on its way (a double-click, say)
+            return
+        _ui["launched"] = time.monotonic()
+        if _ui["watcher"]:
+            _ui["watcher"].expect()
+        _launch_ui(page)
+
+
+def show_running():
+    """Ask the XCon that's already running to show its window. False if it can't."""
+    try:
+        base = f"http://127.0.0.1:{PORT}"
+        with urllib.request.urlopen(base + "/", timeout=3) as r:
+            token = re.search(r'const TOKEN = "([^"]+)"', r.read().decode("utf-8")).group(1)
+        ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)    # let it come to the front
+        req = urllib.request.Request(base + "/api/show", data=b"{}", method="POST",
+                                     headers={"X-Token": token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def _launch_ui(page):
     url = f"http://127.0.0.1:{PORT}/" + (f"#{page}" if page else "")
     try:
         size = _window_args()
@@ -1898,7 +2044,7 @@ def main():
                 time.sleep(0.5)
     if server is None:
         # Already running: just bring up the control panel.
-        if "--no-ui" not in args:
+        if "--no-ui" not in args and not show_running():
             open_ui()
         return
     cfg = load_config()
@@ -1945,6 +2091,9 @@ def main():
             app.tray.wait_ready()
         except Exception as e:  # the app still works from its window without a tray icon
             print("tray unavailable:", e, file=sys.stderr)
+    if not demo and devices_mod is not None:
+        app.hider = ShellHider(app)
+        app.hider.start()
     if not demo:
         app.updater = Updater(app)
         app.updater.start()
@@ -1959,9 +2108,20 @@ def main():
                     app.cfg["settings"]["window"] = geo
                     save_config(app.cfg)
         _window_geo["get"] = lambda: app.cfg["settings"].get("window")
-        winicon.WindowIcon(ICON_FILE, "XCon Utility", "XCon.Utility", relaunch,
+        def go(page):
+            engine.goto = [engine.goto[0] + 1, page]
+        _ui["goto"] = go
+        if not demo and "XCON_PORT" not in os.environ:
+            for h in winicon.find_windows(WINDOW_TITLE):    # left over from an XCon that has closed
+                winicon.user32.PostMessageW(h, 0x10, 0, 0)
+            for _ in range(20):
+                if not winicon.find_windows(WINDOW_TITLE):
+                    break
+                time.sleep(0.1)
+        _ui["watcher"] = winicon.WindowIcon(ICON_FILE, WINDOW_TITLE, "XCon.Utility", relaunch,
                            on_geometry=None if demo else remember,
-                           initial_geometry=None if demo else window_target).start()
+                           initial_geometry=None if demo else window_target)
+        _ui["watcher"].start()
     except Exception as e:  # cosmetic only
         print("window icon unavailable:", e, file=sys.stderr)
     if "--no-ui" not in args:

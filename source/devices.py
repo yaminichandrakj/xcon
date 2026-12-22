@@ -423,6 +423,16 @@ def _filetime(devinst, key):
     return int.from_bytes(bytes(buf), "little")
 
 
+def last_arrival(instance_ids):
+    """When any of these device entries last appeared (Windows file time), 0 if unknown."""
+    times = [0]
+    for i in instance_ids:
+        dn = _locate(i)
+        if dn is not None:
+            times.append(_filetime(dn, KEY_LAST_ARRIVAL))
+    return max(times)
+
+
 def _gamepad_ids():
     """VID/PID pairs of every game controller Windows remembers (connected or not)."""
     pads = set()
@@ -506,6 +516,7 @@ def enumerate_controllers():
             else:  # merge what different interfaces of the same device told us
                 cur["xinput"] = cur["xinput"] or info["xinput"]
                 cur["ids"] = cur["ids"] or info["ids"]
+                cur["chain"] = [c for c in info["chain"] if c not in cur["chain"]] + cur["chain"]
                 for k, v in info["names"].items():
                     cur["names"].setdefault(k, v)
     return [describe(i) for i in found.values()]
@@ -578,6 +589,7 @@ def describe(info):
         "driver": info.get("service"),
         "names": raw_names,
         "instance": info["chain"][-1] if info["chain"] else None,
+        "chain": info["chain"],
         "usb": info.get("usb"),
     }
 

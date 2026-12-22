@@ -67,6 +67,14 @@ Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: W
 - **Pause in full-screen games** (on by default): while a full-screen game or app is in front, PC control switches off so the game gets the controller to itself, then comes back when you leave. Turn it back on by hand during a game and XCon leaves it on.
 - **Windows' touch keyboard**: when Windows opens its own keyboard for a text box, XCon keeps its keyboard closed and stops sending clicks, so the two don't clash. In Settings you can choose which keyboard the keyboard button opens.
 
+## Windows menus reacting to the controller
+Windows 11 lets a controller move the selection on the taskbar, desktop, Start and Settings, which clashes with XCon's mouse. Windows has no switch for this. XCon can block it with [HidHide](https://github.com/nefarius/HidHide), a free driver you install yourself:
+1. In **Settings → PC control**, choose *Get HidHide*, install it and restart your PC.
+2. Turn on **Stop Windows menus reacting to the controller**.
+3. Reconnect the controller once.
+
+Only those parts of Windows are blocked, so games and other apps still see the controller. The block stays in place while XCon is closed: turn the switch off before you remove XCon. While it is on, the controller can't open Game Bar or type on the Windows touch keyboard directly (XCon's mouse still works there). If HidHide is already set up for something else, XCon leaves it alone.
+
 ## Multiple controllers
 - Connect up to 4 XInput controllers. The tester shows a chip for each one (name and connection type); click a chip to view that controller.
 - **Any controller can drive the PC**: press a button on one and it takes over the mouse and keyboard. Or pin one player in Settings.
@@ -79,7 +87,7 @@ Windows' own On-Screen Keyboard can't be used with a controller-driven cursor: W
 - **Wired vs. wireless receiver** is told apart from Windows' own device records: many 2.4 GHz receivers appear as their own USB device while idle, then hand the same USB port over to the controller when it links up. A cable has no such hand-over. No device names are hardcoded, and XCon only shows the name the controller itself reports.
 
 ## Window and themes
-- XCon's window opens at a comfortable size, centred on your screen. Move it, resize it or maximise it, and it opens the same way next time.
+- XCon's window opens at a comfortable size, centred on your screen. Move or resize it and it opens the same way next time (never maximised). Starting XCon again brings the open window to the front.
 - **Settings → Appearance → Theme**: *Match Windows* uses Windows' own look, follows your light or dark mode and uses your accent colour. You can also pick Dark, Light or the original XCon violet.
 
 ## Updates

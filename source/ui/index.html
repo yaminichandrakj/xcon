@@ -1466,6 +1466,16 @@ function slider(path, label, min, max, step, fmt, help){
     <input type="range" id="${id}" data-fid="${id}" data-path="${path}" data-fmt="${fmt.name}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${pct}%">
     </div>`;
 }
+function hideRow(){
+  const h = devInfo.hide || {};
+  if (h.installed === false) return `<div class="sw-row"><div class="t"><b>Stop Windows menus reacting to the controller</b>
+    <span>Needs HidHide, a free driver. Install it, restart your PC, then turn this on here.</span></div>
+    <button class="btn" id="getHidHide" data-fid="getHidHide">${icon("download")}Get HidHide</button></div>`;
+  const note = !cfg.settings.hideFromWindows ? "" : h.error === "conflict" ? "HidHide is already set up for something else, so XCon left it alone."
+    : h.error ? "Couldn't set up HidHide: " + h.error : h.reconnect ? "Reconnect your controller once to finish." : "";
+  return sw("s.hideFromWindows","Stop Windows menus reacting to the controller","The taskbar, Start, desktop and Settings ignore the controller. Games and other apps still see it. Uses HidHide.")
+    + (note ? `<div class="hint" role="status" style="margin:0 0 10px">${esc(note)}</div>` : "");
+}
 function sw(path, title, sub){
   const id = "w-" + path.replace(/\./g, "-");
   return `<div class="sw-row"${sub ? ` title="${sub}"` : ""}><label class="t" for="${id}"><b>${title}</b></label>
@@ -1835,6 +1845,7 @@ function renderSettings(){
       ${sw("s.autoKeyboard","Open the keyboard for text boxes","When you select a text box with the controller, the XCon keyboard opens. Works in most apps")}
       ${sw("s.keyboardAutoHide","Hide the keyboard when you type or click","Using your real keyboard or mouse closes it")}
       ${sw("s.pauseInGames","Pause in full-screen games","Turns PC control off while a full-screen game or app is in front, so the game gets the controller to itself. It comes back when you leave the game.")}
+      <div id="hideRow">${hideRow()}</div>
       <span class="label">Keyboard</span>
       ${seg([["xcon","XCon keyboard"],["windows","Windows touch keyboard"]], s.keyboardStyle || "xcon", "kbstyle", "Keyboard style")}
       <span class="label">Toggle combo</span>
@@ -1891,6 +1902,7 @@ $("#settings").addEventListener("change", async e => {
   }
 });
 $("#settings").addEventListener("click", e => {
+  if (e.target.closest("#getHidHide")){ api("/api/hidhide", {}).catch(() => {}); return; }
   if (e.target.closest("#repoLink")){ e.preventDefault(); api("/api/repo", {}).catch(() => {}); return; }
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.mm){ cfg.settings.moveMethod = t.dataset.mm; changed(); }
@@ -1951,7 +1963,15 @@ function tick(){
 }
 function connectStream(){
   const es = new EventSource("/api/stream?t=" + encodeURIComponent(TOKEN));
-  es.onmessage = ev => onStream(JSON.parse(ev.data));
+  let went = null;
+  es.onmessage = ev => {
+    const d = JSON.parse(ev.data);
+    if (d.goto){      // the tray asked for a page while this window was already open
+      if (went !== null && d.goto[0] !== went && PAGES.includes(d.goto[1])) setPage(d.goto[1]);
+      went = d.goto[0];
+    }
+    onStream(d);
+  };
   es.onerror = () => { xi = {}; };
 }
 async function loadConfig(){
@@ -1961,6 +1981,17 @@ async function loadConfig(){
   update = r.update || update;
   applyUiTheme(); renderProfileSelect(); applyTheme(); renderUpdate(); renderMapList(); renderPage(); renderHeader();
 }
+let lastHide = "";
+setInterval(async () => {      // HidHide status changes on its own (installed, reconnected)
+  if (page !== "settings" || document.hidden) return;
+  try { devInfo = await api("/api/devices"); } catch { return; }
+  const html = hideRow(), el = $("#hideRow");
+  if (el && html !== lastHide){
+    const focus = el.contains(document.activeElement) ? document.activeElement.id : "";
+    el.innerHTML = lastHide = html;
+    if (focus) document.getElementById(focus)?.focus();
+  }
+}, 2000);
 setInterval(() => { if (page === "test" && frame.connected && !renamingDevice) loadDevices(); }, 15000);
 const PAGES = ["test","map","tune","profiles","settings"];
 window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (PAGES.includes(h)) setPage(h); });

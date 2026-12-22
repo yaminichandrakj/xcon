@@ -31,6 +31,10 @@ user32.LoadImageW.restype = wintypes.HANDLE
 user32.GetDpiForWindow.argtypes = [wintypes.HWND]
 user32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.c_void_p]
 user32.SetWindowPlacement.argtypes = [wintypes.HWND, ctypes.c_void_p]
+for _f in ("IsWindow", "IsIconic", "IsZoomed", "SetForegroundWindow"):
+    getattr(user32, _f).argtypes = [wintypes.HWND]
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
 try:
     user32.GetSystemMetricsForDpi.argtypes = [ctypes.c_int, wintypes.UINT]
 except AttributeError:
@@ -126,6 +130,29 @@ def place_window(hwnd, geo):
     return bool(user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))
 
 
+def find_windows(title):
+    """XCon's open windows (browser app windows with exactly this title), front one first."""
+    found = []
+    buf, cls = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
+
+    def cb(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            user32.GetWindowTextW(hwnd, buf, 256)
+            if buf.value == title:
+                user32.GetClassNameW(hwnd, cls, 64)
+                if cls.value.startswith("Chrome_WidgetWin"):
+                    found.append(hwnd)
+        return True
+    user32.EnumWindows(EnumWindowsProc(cb), 0)
+    return found
+
+
+def bring_to_front(hwnd):
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)      # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+
+
 class WindowIcon(threading.Thread):
     """Keeps XCon's icon and taskbar identity on any open XCon window."""
 
@@ -133,7 +160,10 @@ class WindowIcon(threading.Thread):
                  initial_geometry=None):
         super().__init__(daemon=True)
         self.initial_geometry = initial_geometry   # where a newly opened window should go
-        self._placed = set()
+        self._placed = {}     # hwnd -> when it was first seen
+        self._sized = set()
+        self._hurry = 0.0
+
         self.on_geometry = on_geometry   # called with {x, y, w, h, max} (scaled units) when it changes
         self._last_geo = None
         self.ico, self.title, self.app_id = ico_path, title, app_id
@@ -141,6 +171,10 @@ class WindowIcon(threading.Thread):
         self._icons = {}      # (dpi) -> (big, small)
         self._done = {}       # hwnd -> big icon handle we set
         self.running = True
+
+    def expect(self):
+        """A window is about to open: look for it often, so it gets its size straight away."""
+        self._hurry = time.monotonic() + 8
 
     def _icons_for(self, dpi):
         if dpi not in self._icons:
@@ -150,19 +184,7 @@ class WindowIcon(threading.Thread):
         return self._icons[dpi]
 
     def _windows(self):
-        found = []
-        buf, cls = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
-
-        def cb(hwnd, _):
-            if user32.IsWindowVisible(hwnd):
-                user32.GetWindowTextW(hwnd, buf, 256)
-                if buf.value == self.title:
-                    user32.GetClassNameW(hwnd, cls, 64)
-                    if cls.value.startswith("Chrome_WidgetWin"):
-                        found.append(hwnd)
-            return True
-        user32.EnumWindows(EnumWindowsProc(cb), 0)
-        return found
+        return find_windows(self.title)
 
     def apply(self, hwnd):
         dpi = user32.GetDpiForWindow(hwnd) or 96
@@ -186,8 +208,11 @@ class WindowIcon(threading.Thread):
             try:
                 live = self._windows()
                 for h in live:
-                    if h not in self._placed and self.initial_geometry:
-                        self._placed.add(h)
+                    first = self._placed.setdefault(h, time.monotonic())
+                    # The browser can maximise it a moment after it appears, so check for a second.
+                    if self.initial_geometry and (h not in self._sized or (
+                            time.monotonic() - first < 1.0 and user32.IsZoomed(h))):
+                        self._sized.add(h)
                         # The browser may bring back a size of its own; use XCon's.
                         geo = self.initial_geometry()
                         if geo:
@@ -196,7 +221,10 @@ class WindowIcon(threading.Thread):
                 for h in list(self._done):
                     if h not in live:
                         del self._done[h]
-                self._placed &= set(live)
+                for h in list(self._placed):
+                    if not user32.IsWindow(h):      # really closed, not just renamed or hidden
+                        del self._placed[h]
+                        self._sized.discard(h)
                 if live and self.on_geometry:
                     geo = window_geometry(live[0])
                     if geo and geo != self._last_geo:
@@ -204,4 +232,4 @@ class WindowIcon(threading.Thread):
                         self.on_geometry(geo)
             except Exception:
                 pass
-            time.sleep(0.4 if not self._done else 1.0)
+            time.sleep(0.05 if time.monotonic() < self._hurry else 0.4 if not self._done else 1.0)
