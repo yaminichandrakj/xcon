@@ -1,10 +1,10 @@
 # XCon Utility
 
-Everything for your game controller on Windows, fully offline: test it, identify it, remap it, and use it to drive your PC with mouse, keyboard and sequences. No installs beyond Python 3.9+ (standard library only).
+Everything for your game controller on Windows, fully offline: test it, identify it, remap it, and use it to drive your PC with mouse, keyboard and sequences. The exe needs nothing installed; running from source needs only Python 3.9+ (standard library).
 
 
 ## Running it
-Double-click **XCon.exe**. It needs no Python or install. XCon lives in the system tray:
+Download **XCon.exe** from [Releases](https://github.com/yaminichandrakj/xcon/releases/latest) and double-click it. It needs no Python or install. XCon lives in the system tray:
 - Left-click the tray icon to open the window.
 - Right-click it for the menu: Open XCon, Controller tester, PC control (on/off), Start with Windows, Quit.
 - **Ctrl + Alt + X** switches PC control on or off from any app. You can change the shortcut in Settings. Holding View + Menu on the controller also works.
@@ -12,12 +12,7 @@ Double-click **XCon.exe**. It needs no Python or install. XCon lives in the syst
 
 XCon is a single file and creates no files of its own. Settings are kept in the Windows registry (`HKEY_CURRENT_USER\Software\XCon`), and "Start with Windows" uses the standard Run entry, so the exe can live anywhere, even on the Desktop. Settings files from older versions are moved into the registry on first run and then removed. The source is in `source/`. To run from source, use `pythonw source/xcon.py`.
 
-## Start
-Double-click **XCon** (the shortcut) or **Start XCon.cmd**. The app opens in its own window.
-Closing the window keeps PC control running; open XCon again to bring it back.
-Quit with the power button at the bottom of the left rail.
-
-Want to try it without a controller? Run `python xcon.py --demo`. It simulates a controller and sends no real input.
+Want to try it without a controller? Run `python source/xcon.py --demo`. It simulates a controller and sends no real input.
 
 ## Sections
 - **Test**: a live 3D view of your controller plus everything a tester should show at a glance: exact model, report and polling rate, stick drift and circularity, trigger travel, all 17 buttons with hold times, both vibration motors (the 3D pad shakes too) and raw values.
@@ -48,7 +43,7 @@ Many third-party pads reuse Microsoft's Xbox 360 IDs (045E:028E), so Windows jus
 
 ## Notes
 - PC control and sequences work with Xbox and other XInput controllers (wired, Bluetooth or dongle). The tester also shows PlayStation, Switch and other pads while the XCon window is focused.
-- Settings are saved in `xcon_config.json` next to the app. Settings from earlier versions are picked up automatically.
+- Settings are saved in the registry, not in a file. Settings from earlier versions are picked up automatically.
 - Windows doesn't allow ordinary apps to send input to windows running as administrator (Task Manager, installers). To control those, run XCon as administrator.
 
 ## Controller keyboard

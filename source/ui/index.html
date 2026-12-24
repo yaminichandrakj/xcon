@@ -826,17 +826,20 @@ const prof = () => cfg.profiles[effProfile()];   // the profile the controller i
 const comboSet = () => new Set(cfg.settings.toggleCombo || []);
 
 /* ================= saving ================= */
-let saveTimer = 0, saving = false;
+let saveTimer = 0, saving = false, saveSeq = 0;
 function scheduleSave(){
   const el = $("#saved"); el.classList.add("busy"); el.textContent = "Saving…";
   clearTimeout(saveTimer); saving = true;
+  const seq = ++saveSeq;      // a change made while a save is on its way must not be undone by its reply
   saveTimer = setTimeout(async () => {
     try {
-      const r = await api("/api/config", {config: cfg}); cfg = r.config; el.classList.remove("busy"); el.innerHTML = `${icon("check")}Saved`;
+      const r = await api("/api/config", {config: cfg});
+      if (seq !== saveSeq) return;
+      cfg = r.config; el.classList.remove("busy"); el.innerHTML = `${icon("check")}Saved`;
       if (r.hotkeyOk !== meta.hotkeyOk){ meta.hotkeyOk = r.hotkeyOk; if (page === "settings") renderSettings(); }
     }
-    catch { el.textContent = "Couldn't save"; }
-    saving = false;
+    catch { if (seq === saveSeq) el.textContent = "Couldn't save"; }
+    if (seq === saveSeq) saving = false;
   }, 250);
 }
 function changed(opts = {}){
@@ -1753,7 +1756,7 @@ function updateLiveWidgets(){
 }
 
 /* ================= profiles ================= */
-function uniqueName(base){ let n = base.trim().slice(0, 40) || "Profile", i = 2, name = n; while (cfg.profiles[name]) name = `${n} ${i++}`; return name; }
+function uniqueName(base){ let n = base.trim().slice(0, 40) || "Profile", i = 2, name = n; while (cfg.profiles[name]){ const end = ` ${i++}`; name = n.slice(0, 40 - end.length) + end; } return name; }
 function renderProfiles(){
   const names = Object.keys(cfg.profiles);
   $("#profiles").innerHTML = `
