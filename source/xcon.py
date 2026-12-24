@@ -1155,6 +1155,16 @@ class Engine(threading.Thread):
         if self.kb is not None and self.kb.visible:
             close = {b for b, a in prof["buttons"].items()
                      if a.get("type") == "system" and a.get("command") == "osk"}
+            # It can open by itself while a button is still down (the A press that selected the
+            # text box): let go of that click or key when the button comes up, not never.
+            for b in [b for b in self.active if b not in buttons]:
+                self._release(b)
+            self.deferred -= released
+            self.deferred_cancel -= released
+            for key, dirs in self.stick_dirs.items():       # the sticks move the keyboard's focus now
+                for k in dirs:
+                    self.keys.release((key, k))
+                self.stick_dirs[key] = frozenset()
             self.kb.update(pressed, released, buttons, st, now, close)
             self.combo_t0 = None
             self._publish(st, buttons)
@@ -1816,6 +1826,7 @@ class Updater(threading.Thread):
         self.app = app
         self.state = {"phase": "idle"}      # idle | checking | downloading | installing | error
         self._lock = threading.Lock()
+        self._install_lock = threading.Lock()
         self._wake = threading.Event()
         self._next = 0.0        # clock time, so hours spent asleep count too
         self._last = 0.0
@@ -1835,7 +1846,8 @@ class Updater(threading.Thread):
             self._wake.wait(30)
 
     def check(self, notify=False):
-        if not self._lock.acquire(blocking=False):
+        # "Check now" while the automatic check is still running: wait for it, then look.
+        if not self._lock.acquire(timeout=15):
             return {"update": self.app.update, "error": None}
         try:
             req = urllib.request.Request(RELEASES_API, headers={
@@ -1880,6 +1892,10 @@ class Updater(threading.Thread):
         u = self.app.update
         if not (FROZEN and u and u.get("url")):
             return False
+        with self._install_lock:            # a double-click must not start two downloads
+            if self.state["phase"] in ("downloading", "installing"):
+                return True
+            self.state = {"phase": "downloading", "done": 0, "total": u["size"]}
         threading.Thread(target=self._install, args=(u,), daemon=True).start()
         return True
 
