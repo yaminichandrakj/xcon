@@ -1882,7 +1882,7 @@ function renderSettings(){
     <div class="card"><div class="card-h"><h3>App</h3></div>
       <div class="sw-row" style="border-top:0"><label class="t" for="startupSw"><b>Launch at Windows sign-in</b></label>
         <input type="checkbox" role="switch" class="sw" id="startupSw" data-fid="startup" ${meta.startup ? "checked" : ""}></div>
-      ${sw("s.checkUpdates","Check for updates","Looks for a new release on GitHub a few times a day and tells you when one is out")}
+      ${sw("s.checkUpdates","Check for updates","Looks for a new release on GitHub every hour and shows a small card when one is out")}
       <div class="row" style="margin-top:8px;align-items:center"><button class="btn" id="checkNow" ${updateState.phase === "checking" ? "disabled" : ""}>${icon("refresh")}Check now</button>
         <span class="hint" style="margin:0" id="updateMsg">${esc(updateMsg)}</span></div>
       <dl class="kv" style="margin-top:10px"><dt>Version</dt><dd>${esc(meta.version || "")}${meta.demo ? " · demo mode" : ""}</dd><dt>Settings</dt><dd class="mono" style="font-size:12px">${esc(meta.configFile || "")}</dd></dl>

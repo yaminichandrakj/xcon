@@ -1,4 +1,4 @@
-﻿"""
+"""
 XCon Utility - test, remap and drive Windows with an Xbox-style controller. Fully offline.
 
 Zero dependencies: Python 3.9+ standard library only.
@@ -55,7 +55,7 @@ except Exception:  # identification is optional
     devices_mod = None
 
 APP_NAME = "XCon"
-VERSION = "4.8.2"
+VERSION = "4.8.3"
 REPO_URL = "https://github.com/yaminichandrakj/xcon"
 PORT = int(os.environ.get("XCON_PORT", "47821"))   # override for side-by-side testing
 FROZEN = getattr(sys, "frozen", False)   # running as the packaged XCon.exe
@@ -1816,10 +1816,10 @@ def _version_tuple(text):
 
 
 class Updater(threading.Thread):
-    """Checks GitHub for a newer XCon every hour and when the window opens, tells you once per
-    version (notification, plus a bar in the window and an entry in the tray menu until you
-    update), and can download and swap in the new exe."""
-    EVERY, RETRY = 3600, 300
+    """Checks GitHub for a newer XCon every hour and when the window opens, shows a card in the
+    corner that stays until you answer it (plus a bar in the window and an entry in the tray
+    menu until you update), and can download and swap in the new exe."""
+    EVERY, RETRY, LATER = 3600, 300, 24 * 3600
 
     def __init__(self, app):
         super().__init__(daemon=True)
@@ -1830,6 +1830,8 @@ class Updater(threading.Thread):
         self._wake = threading.Event()
         self._next = 0.0        # clock time, so hours spent asleep count too
         self._last = 0.0
+        self._card = None           # the notice.Notice on screen, if any
+        self._card_after = 0.0      # "Later" was clicked: not again before this
 
     def window_opened(self):
         if time.time() - self._last > self.RETRY:
@@ -1837,15 +1839,16 @@ class Updater(threading.Thread):
             self._wake.set()
 
     def run(self):
-        time.sleep(8)           # let XCon finish starting first
+        time.sleep(3)           # let XCon finish starting first
         while self.app.engine.running:
             self._wake.clear()
             if time.time() >= self._next and self.app.cfg["settings"].get("checkUpdates", True):
-                failed = self.check(notify=True)["error"]
+                failed = self.check()["error"]
                 self._next = time.time() + (self.RETRY if failed else self.EVERY)
+            self._show_card()
             self._wake.wait(30)
 
-    def check(self, notify=False):
+    def check(self):
         # "Check now" while the automatic check is still running: wait for it, then look.
         if not self._lock.acquire(timeout=15):
             return {"update": self.app.update, "error": None}
@@ -1864,7 +1867,6 @@ class Updater(threading.Thread):
                                    "size": int(exe.get("size", 0)) if exe else 0,
                                    "notes": str(rel.get("body") or "")[:4000],
                                    "canInstall": FROZEN and bool(url.startswith(DOWNLOAD_PREFIX))}
-                self._announce(notify)
             else:
                 self.app.update = None
             self._last = time.time()
@@ -1875,17 +1877,47 @@ class Updater(threading.Thread):
         finally:
             self._lock.release()
 
-    def _announce(self, notify):
-        app, v = self.app, self.app.update["version"]
-        if not (notify and app.tray):
-            return                  # "Check now": the window shows it, the notification still comes
-        with app.cfg_lock:
-            seen = app.cfg["settings"].get("updateSeen")
-            if seen == v:
+    def _show_card(self):
+        """Not over a full-screen game, and not again for a day after "Later"."""
+        u = self.app.update
+        if not u or time.time() < self._card_after or (self._card and not self._card.closed.is_set()) \
+                or not self.app.cfg["settings"].get("checkUpdates", True):
+            return
+        try:
+            import notice
+            import screenstate
+            if screenstate.ScreenState.fullscreen_app():
                 return
-            app.cfg["settings"]["updateSeen"] = v
-            save_config(app.cfg)
-        app.tray.notify(f"XCon {v} is available", "Click to open XCon and update.")
+            self._card = notice.Notice(self._card_status, self._card_go, self._card_later)
+            self._card.start()
+        except Exception as e:      # the window's bar and the tray menu still offer it
+            print("update card unavailable:", e, file=sys.stderr)
+            self._card_after = time.time() + self.LATER
+            if self.app.tray:
+                self.app.tray.notify(f"XCon {u['version']} is available", "Click to open XCon and update.")
+
+    def _card_status(self):
+        u, st = self.app.update, self.state
+        if not u or not self.app.engine.running:
+            return None
+        if st["phase"] == "downloading":
+            part = f"{100 * st['done'] // st['total']}% downloaded" if st.get("total") else "Downloading"
+            return f"Updating to XCon {u['version']}", part, ""
+        if st["phase"] == "installing":
+            return f"Updating to XCon {u['version']}", "XCon restarts in a moment.", ""
+        if st["phase"] == "error":
+            return "The update didn't install", f"You still have {VERSION}. {st.get('error', '')}", "Try again"
+        return f"XCon {u['version']} is available", f"You have {VERSION}. Your settings are kept.", \
+            "Update now" if u["canInstall"] else "Get it on GitHub"
+
+    def _card_go(self):
+        if not self.install():
+            webbrowser.open(self.app.update["page"])
+            self._card_later()
+            self._card.close()
+
+    def _card_later(self):
+        self._card_after = time.time() + self.LATER
 
     def install(self):
         """Download the new XCon.exe next to this one, swap the files, restart."""
